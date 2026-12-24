@@ -97,7 +97,7 @@
     <button id="favorite-btn"
             class="btn btn-secondary"
             onclick="toggleFavorite({{ idea.id }})"
-            data-favorited="{{ 'true' if is_favorited else 'false' }}">
+            data-favorited="{{ 'true' if idea.is_favorited else 'false' }}">
         <i class="fas fa-star me-2" id="favorite-icon"></i>
         <span id="favorite-text">Favorite</span>
     </button>
