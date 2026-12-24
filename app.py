@@ -786,10 +786,18 @@ def register():
         # Validation
         if not username or not email or not password:
             flash('All fields are required.', 'error')
+        elif len(username) < 3 or len(username) > 30:
+            flash('Username must be between 3 and 30 characters long.', 'error')
+        elif not re.fullmatch(r'[A-Za-z0-9_.-]+', username):
+            flash('Username may only contain letters, numbers, dots, hyphens, and underscores.', 'error')
+        elif not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email) or len(email) > 254:
+            flash('Please enter a valid email address.', 'error')
         elif password != confirm_password:
             flash('Passwords do not match.', 'error')
         elif len(password) < 8:
             flash('Password must be at least 8 characters long.', 'error')
+        elif len(password) > 128:
+            flash('Password must be at most 128 characters long.', 'error')
         else:
             # Try to create user
             user_id = create_user(username, email, password)
