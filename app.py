@@ -362,7 +362,10 @@ def validate_idea_content(title, description):
     title_lower = title.lower()
     combined_text = f"{title_lower} {description_lower}"
     
-    keyword_matches = sum(1 for keyword in tech_keywords if keyword in combined_text)
+    keyword_matches = sum(
+        1 for keyword in tech_keywords
+        if re.search(r'(?<![a-z0-9])' + re.escape(keyword) + r'(?![a-z0-9])', combined_text)
+    )
     
     # If no tech keywords found, it's likely not a software idea
     if keyword_matches == 0:
