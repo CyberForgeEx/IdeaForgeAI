@@ -148,7 +148,10 @@
                 alert.style.top = '20px';
                 alert.style.right = '20px';
                 alert.style.zIndex = '9999';
-                alert.innerHTML = `<i class="fas fa-check-circle me-2"></i>${data.message}`;
+                const icon = document.createElement('i');
+                icon.className = 'fas fa-check-circle me-2';
+                alert.appendChild(icon);
+                alert.appendChild(document.createTextNode(data.message || 'Done'));
                 document.body.appendChild(alert);
 
                 setTimeout(() => alert.remove(), 3000);
