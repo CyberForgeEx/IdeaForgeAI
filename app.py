@@ -1040,4 +1040,5 @@ def internal_error(error):
 
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    debug_enabled = os.environ.get('FLASK_DEBUG', '0').lower() in ('1', 'true', 'yes')
+    app.run(debug=debug_enabled)
