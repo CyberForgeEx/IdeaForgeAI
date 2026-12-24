@@ -193,7 +193,24 @@ GROQ_HEADERS = {
 }
 
 
-# Helper function to extract JSON
+# Helper to extract JSON
+def extract_groq_message_content(response):
+    """Return the assistant message content from a Groq response, or None.
+
+    Groq responses can vary in shape (empty choices, missing keys, non-JSON
+    bodies). Returning None lets callers produce a clean error instead of
+    raising KeyError/IndexError/TypeError.
+    """
+    try:
+        data = response.json()
+        content = data['choices'][0]['message']['content']
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return None
+    if not isinstance(content, str):
+        return None
+    return content.strip()
+
+
 def extract_json_from_response(text):
     """Extract JSON from response with improved case handling.
 
@@ -443,22 +460,32 @@ Description: {description}
     try:
         response = requests.post(GROQ_API_URL, headers=GROQ_HEADERS, json=payload, timeout=15)
         response.raise_for_status()
-        response_data = response.json()
-        ai_message = response_data['choices'][0]['message']['content'].strip()
+        ai_message = extract_groq_message_content(response)
+        if not ai_message:
+            return {'is_valid': True, 'reason': '', 'suggestions': []}
         
         # Extract JSON from response
         ai_message = extract_json_from_response(ai_message)
         validation_result = json.loads(ai_message)
         
-        # Ensure required fields exist
-        if 'is_valid' not in validation_result:
+        # Ensure required fields exist and the payload is an object
+        if not isinstance(validation_result, dict) or 'is_valid' not in validation_result:
             return {'is_valid': True, 'reason': '', 'suggestions': []}
+        
+        if not isinstance(validation_result.get('is_valid'), bool):
+            validation_result['is_valid'] = bool(validation_result['is_valid'])
+        if not isinstance(validation_result.get('reason', ''), str):
+            validation_result['reason'] = str(validation_result.get('reason', ''))
+        suggestions = validation_result.get('suggestions', [])
+        if not isinstance(suggestions, list):
+            suggestions = []
+        validation_result['suggestions'] = [str(s) for s in suggestions]
         
         return validation_result
     
-    except (requests.exceptions.RequestException, json.JSONDecodeError, KeyError) as e:
+    except (requests.exceptions.RequestException, json.JSONDecodeError, KeyError, IndexError, TypeError, ValueError) as e:
         # AI validation fails, default to allowing the idea
-        print(f"AI validation error: {e}")
+        app.logger.warning('AI validation error: %s', e)
         return {'is_valid': True, 'reason': '', 'suggestions': []}
 
 
@@ -765,8 +792,9 @@ Please provide a score from 0-10 and a brief analysis for each of the following 
     try:
         response = requests.post(GROQ_API_URL, headers=GROQ_HEADERS, json=payload, timeout=30)
         response.raise_for_status()
-        response_data = response.json()
-        ai_message = response_data['choices'][0]['message']['content'].strip()
+        ai_message = extract_groq_message_content(response)
+        if not ai_message:
+            return {"error": "Empty or malformed response from AI"}
         
         # Extract JSON from response
         ai_message = extract_json_from_response(ai_message)
@@ -807,7 +835,9 @@ Respond ONLY with the JSON object, no additional text or markdown."""
         if not response.content:
             return {"error": "Empty response from API"}
         
-        poml_message = response.json().get('choices', [{}])[0].get('message', {}).get('content', '').strip()
+        poml_message = extract_groq_message_content(response)
+        if not poml_message:
+            return {"error": "Empty or malformed response from AI"}
         
         # Extract JSON from response
         poml_message = extract_json_from_response(poml_message)
@@ -819,7 +849,7 @@ Respond ONLY with the JSON object, no additional text or markdown."""
     
     except requests.exceptions.RequestException as e:
         return {"error": f"API request failed: {str(e)}"}
-    except (json.JSONDecodeError, KeyError) as e:
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
         return {"error": "Invalid POML response from AI"}
 
 
