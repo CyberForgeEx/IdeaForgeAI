@@ -73,6 +73,10 @@ docs/_build/
 
 # Custom defined
 .db
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
 
 # PyBuilder
 .pybuilder/
