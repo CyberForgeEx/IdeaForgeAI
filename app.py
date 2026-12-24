@@ -760,7 +760,10 @@ Respond ONLY with the JSON object, no additional text or markdown."""
         # Extract JSON from response
         poml_message = extract_json_from_response(poml_message)
         
-        return json.loads(poml_message)
+        poml_data = json.loads(poml_message)
+        if not isinstance(poml_data, dict):
+            return {"error": "Invalid POML response from AI"}
+        return poml_data
     
     except requests.exceptions.RequestException as e:
         return {"error": f"API request failed: {str(e)}"}
@@ -921,6 +924,10 @@ def evaluate():
         
         # Generate POML
         poml_data = generate_poml_with_ai(idea_description)
+        if isinstance(poml_data, dict) and 'error' in poml_data:
+            # Do not persist a failed POML payload as if it were real content.
+            flash(f'POML generation failed: {poml_data["error"]}', 'warning')
+            poml_data = None
         
         # Save to database
         idea_id = save_idea_evaluation(
