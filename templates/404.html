@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+
+{% block title %}Page Not Found - IDEAFORGE AI{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center" style="min-height: 60vh; align-items: center;">
+    <div class="col-lg-8 text-center">
+        <div class="card">
+            <div class="card-body" style="padding: 3rem;">
+                <div style="font-size: 4rem; color: var(--warning); margin-bottom: 1rem;">
+                    <i class="fas fa-compass"></i>
+                </div>
+                <h1 style="margin-bottom: 1rem;">404 &mdash; Page Not Found</h1>
+                <p style="color: var(--text-secondary); margin-bottom: 2rem;">
+                    The page you are looking for does not exist or may have been moved.
+                </p>
+                <div class="d-flex gap-3 justify-content-center flex-wrap">
+                    <a href="{{ url_for('index') }}" class="btn btn-primary">
+                        <i class="fas fa-home me-2"></i>Go Home
+                    </a>
+                    {% if session.user_id %}
+                    <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">
+                        <i class="fas fa-tachometer-alt me-2"></i>Dashboard
+                    </a>
+                    {% endif %}
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

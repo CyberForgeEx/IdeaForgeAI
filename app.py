@@ -1004,6 +1004,12 @@ def statistics():
 
 
 # Error Handlers
+@app.errorhandler(400)
+def bad_request_error(error):
+    """Handle 400 errors."""
+    return render_template('400.html'), 400
+
+
 @app.errorhandler(404)
 def not_found_error(error):
     """Handle 404 errors."""
