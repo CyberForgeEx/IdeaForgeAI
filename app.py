@@ -166,18 +166,41 @@ GROQ_HEADERS = {
 
 # Helper function to extract JSON
 def extract_json_from_response(text):
-    """Extract JSON from response with improved case handling."""
+    """Extract JSON from response with improved case handling.
+
+    Strips markdown code fences (case-insensitive, optionally surrounded by
+    prose) and returns the JSON substring, or the trimmed original text when
+    no braces can be located.
+    """
+    if not isinstance(text, str):
+        return ''
+
     text = text.strip()
-    
-    # Handle markdown code blocks
-    if text.startswith('```json'):
-        text = text[7:]
-    elif text.startswith('```'):
-        text = text[3:]
-    
+
+    # Prefer the contents of a json (or unlabeled) fenced code block, if one is
+    # present anywhere. Fences labeled with other languages are ignored.
+    fence_match = re.search(r'```(?:json)?[ \t]*\r?\n(.*?)```', text, re.IGNORECASE | re.DOTALL)
+    if fence_match:
+        return fence_match.group(1).strip()
+
+    # Otherwise strip leading/trailing fence markers.
+    if text.startswith('```'):
+        text = re.sub(r'^```[A-Za-z0-9_-]*\s*', '', text)
     if text.endswith('```'):
         text = text[:-3]
-    
+
+    text = text.strip()
+
+    # If surrounded by prose, slice from the first object/array brace to the
+    # matching final brace.
+    start = min((i for i in (text.find('{'), text.find('[')) if i != -1), default=-1)
+    if start > 0:
+        opening = text[start]
+        closing = '}' if opening == '{' else ']'
+        end = text.rfind(closing)
+        if end > start:
+            text = text[start:end + 1]
+
     return text.strip()
 
 
