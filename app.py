@@ -414,6 +414,12 @@ def login_required(f):
         if 'user_id' not in session:
             flash('Please log in to access this page.', 'error')
             return redirect(url_for('login'))
+        if get_current_user() is None:
+            # Session refers to a user that no longer exists (deleted account
+            # or stale cookie). Treat it as logged out instead of crashing.
+            session.clear()
+            flash('Your session has expired. Please log in again.', 'warning')
+            return redirect(url_for('login'))
         return f(*args, **kwargs)
     return decorated_function
 
