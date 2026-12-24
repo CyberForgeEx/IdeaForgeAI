@@ -1049,15 +1049,25 @@ def statistics():
         # Calculate factor averages
         factor_scores = {}
         for idea in ideas:
-            if 'error' not in idea['evaluation_data']:
-                for factor, data in idea['evaluation_data'].items():
-                    if factor not in factor_scores:
-                        factor_scores[factor] = []
-                    factor_scores[factor].append(data['score'])
+            evaluation_data = idea.get('evaluation_data')
+            if not isinstance(evaluation_data, dict) or 'error' in evaluation_data:
+                continue
+            for factor, data in evaluation_data.items():
+                if not isinstance(data, dict):
+                    continue
+                raw_score = data.get('score')
+                if isinstance(raw_score, bool):
+                    continue
+                try:
+                    score_value = float(raw_score)
+                except (TypeError, ValueError):
+                    continue
+                factor_scores.setdefault(factor, []).append(score_value)
         
         factor_averages = {
-            factor: sum(scores) / len(scores)
-            for factor, scores in factor_scores.items()
+            factor: sum(factor_values) / len(factor_values)
+            for factor, factor_values in factor_scores.items()
+            if factor_values
         }
         
         stats = {
