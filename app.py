@@ -43,6 +43,9 @@ def get_db_connection():
     """Get database connection."""
     conn = sqlite3.connect(DATABASE)
     conn.row_factory = sqlite3.Row
+    # SQLite disables foreign key enforcement per connection by default;
+    # enable it so ON DELETE CASCADE actually removes dependent rows.
+    conn.execute('PRAGMA foreign_keys = ON')
     return conn
 
 
