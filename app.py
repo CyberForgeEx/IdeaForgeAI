@@ -3,6 +3,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
 import requests
 import json
+import secrets
 import sqlite3
 import os
 import re
@@ -13,7 +14,23 @@ from dotenv import load_dotenv
 load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = os.environ.get('FLASK_SECRET_KEY', 'fallback-secret-for-dev')
+
+# Session signing key. Never fall back to a hardcoded static secret:
+# use the configured value, otherwise generate a random per-process key so
+# sessions cannot be forged in development (they reset when the server restarts).
+_secret_key = os.environ.get('FLASK_SECRET_KEY')
+if not _secret_key:
+    _secret_key = secrets.token_hex(32)
+    app.logger.warning(
+        'FLASK_SECRET_KEY is not set; using an ephemeral random key. '
+        'Set FLASK_SECRET_KEY in .env for persistent sessions.'
+    )
+app.secret_key = _secret_key
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Lax',
+    SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', '0').lower() in ('1', 'true', 'yes'),
+)
 
 # Timezone Configuration (UTC+4)
 TIMEZONE_OFFSET = 4  # Hours offset from UTC
