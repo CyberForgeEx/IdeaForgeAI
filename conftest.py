@@ -1,0 +1,83 @@
+import os
+import re
+
+import pytest
+
+os.environ.setdefault('FLASK_SECRET_KEY', 'test-secret-key-for-pytest')
+
+import app as appmod  # noqa: E402
+
+
+@pytest.fixture()
+def db_path(tmp_path):
+    """Point the app at a fresh SQLite file for each test."""
+    path = tmp_path / 'test_ideas.db'
+    appmod.DATABASE = str(path)
+    appmod.init_database()
+    yield str(path)
+
+
+@pytest.fixture()
+def app(db_path):
+    appmod.app.config.update(TESTING=True)
+    appmod.GROQ_API_KEY = None
+    yield appmod.app
+
+
+@pytest.fixture()
+def client(app):
+    return app.test_client()
+
+
+def get_csrf_token(client, path='/login'):
+    """Read the session CSRF token rendered into a page's meta tag."""
+    html = client.get(path).get_data(as_text=True)
+    match = re.search(r'name="csrf-token" content="([^"]+)"', html)
+    assert match, f'CSRF meta tag missing on {path}'
+    return match.group(1)
+
+
+def register(client, username='testuser', email='test@example.com', password='password123'):
+    token = get_csrf_token(client, '/register')
+    return client.post(
+        '/register',
+        data={
+            'csrf_token': token,
+            'username': username,
+            'email': email,
+            'password': password,
+            'confirm_password': password,
+        },
+    )
+
+
+def login(client, username='testuser', password='password123'):
+    token = get_csrf_token(client, '/login')
+    return client.post(
+        '/login',
+        data={'csrf_token': token, 'username': username, 'password': password},
+    )
+
+
+def authed_client(client):
+    res = register(client)
+    assert res.status_code == 302
+    return client
+
+
+VALID_TITLE = 'AI Software Platform'
+VALID_DESCRIPTION = (
+    'A software platform built with python that uses machine learning to provide '
+    'analytics dashboards and workflow automation for business teams and users.'
+)
+
+GOOD_EVALUATION = {
+    'innovation': {'score': 8, 'analysis': 'Novel approach to task automation.'},
+    'market_demand': {'score': 7, 'analysis': 'Clear demand from small teams.'},
+    'feasibility': {'score': 9, 'analysis': 'Buildable with a small stack.'},
+    'scalability': {'score': 7, 'analysis': 'Scales horizontally on cloud.'},
+    'monetization_potential': {'score': 6, 'analysis': 'Subscription tiers fit.'},
+    'team_resource_availability': {'score': 8, 'analysis': 'Common skill set.'},
+    'time_to_market': {'score': 7, 'analysis': 'Prototype in a few weeks.'},
+    'future_trends': {'score': 9, 'analysis': 'Aligned with AI tooling.'},
+}
