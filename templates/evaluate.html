@@ -20,6 +20,7 @@
             </div>
             <div class="card-body">
                 <form method="POST" action="{{ url_for('evaluate') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="clay-input-group">
                         <i class="fas fa-heading input-icon"></i>
                         <label for="title" class="form-label">Idea Title</label>

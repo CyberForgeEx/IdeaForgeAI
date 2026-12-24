@@ -17,6 +17,7 @@
         <div class="card">
             <div class="card-body">
                 <form method="POST" action="{{ url_for('login') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="clay-input-group">
                         <i class="fas fa-user input-icon"></i>
                         <label for="username" class="form-label">Username or Email</label>

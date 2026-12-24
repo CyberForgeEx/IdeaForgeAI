@@ -107,6 +107,7 @@
     </a>
 
     <form action="{{ url_for('delete_idea_route', idea_id=idea.id) }}" method="POST" style="display:inline; margin-left: auto;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit"
                 class="btn"
                 style="background: rgba(239, 68, 68, 0.15); color: #FCA5A5; border: 1px solid rgba(239, 68, 68, 0.3);"
@@ -130,7 +131,8 @@
             const response = await fetch(`/idea/${ideaId}/favorite`, {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json'
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content
                 }
             });
 

@@ -1,6 +1,7 @@
 from flask import Flask, render_template, request, jsonify, flash, redirect, url_for, session
 from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
+import hmac
 import requests
 import json
 import secrets
@@ -31,6 +32,34 @@ app.config.update(
     SESSION_COOKIE_SAMESITE='Lax',
     SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', '0').lower() in ('1', 'true', 'yes'),
 )
+
+
+def generate_csrf_token():
+    """Return the per-session CSRF token, creating one if needed."""
+    token = session.get('_csrf_token')
+    if not token:
+        token = secrets.token_urlsafe(32)
+        session['_csrf_token'] = token
+    return token
+
+
+app.jinja_env.globals['csrf_token'] = generate_csrf_token
+
+
+@app.before_request
+def csrf_protect():
+    """Reject state-changing requests without a valid session CSRF token."""
+    if request.method not in ('POST', 'PUT', 'PATCH', 'DELETE'):
+        return None
+
+    expected = session.get('_csrf_token')
+    provided = request.headers.get('X-CSRFToken') or request.form.get('csrf_token')
+    if expected and provided and hmac.compare_digest(expected, provided):
+        return None
+
+    if request.path.endswith('/favorite') or request.is_json:
+        return jsonify({'success': False, 'message': 'CSRF token missing or invalid'}), 400
+    return render_template('400.html'), 400
 
 # Timezone Configuration (UTC+4)
 TIMEZONE_OFFSET = 4  # Hours offset from UTC
