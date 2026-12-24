@@ -159,28 +159,34 @@
 </div>
 
 <script>
-    document.getElementById('copy-btn').addEventListener('click', async () => {
-        const pomlContent = document.getElementById('poml-content').value;
-        try {
-            await navigator.clipboard.writeText(pomlContent);
-            const modal = document.getElementById('copy-modal');
-            modal.style.display = 'flex';
-        } catch (err) {
-            console.error('Failed to copy: ', err);
-            alert('Failed to copy POML data. Please try again.');
-        }
-    });
+    const copyBtn = document.getElementById('copy-btn');
+    const copyModal = document.getElementById('copy-modal');
+    const closeModalBtn = document.getElementById('close-modal');
 
-    document.getElementById('close-modal').addEventListener('click', () => {
-        const modal = document.getElementById('copy-modal');
-        modal.style.display = 'none';
-    });
+    if (copyBtn && copyModal) {
+        copyBtn.addEventListener('click', async () => {
+            const pomlContent = document.getElementById('poml-content').value;
+            try {
+                await navigator.clipboard.writeText(pomlContent);
+                copyModal.style.display = 'flex';
+            } catch (err) {
+                console.error('Failed to copy: ', err);
+                alert('Failed to copy POML data. Please try again.');
+            }
+        });
+    }
 
-    // Close modal when clicking outside
-    document.getElementById('copy-modal').addEventListener('click', (e) => {
-        if (e.target === document.getElementById('copy-modal')) {
-            document.getElementById('copy-modal').style.display = 'none';
-        }
-    });
+    if (closeModalBtn && copyModal) {
+        closeModalBtn.addEventListener('click', () => {
+            copyModal.style.display = 'none';
+        });
+
+        // Close modal when clicking outside
+        copyModal.addEventListener('click', (e) => {
+            if (e.target === copyModal) {
+                copyModal.style.display = 'none';
+            }
+        });
+    }
 </script>
 {% endblock %}
