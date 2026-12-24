@@ -178,6 +178,58 @@ def extract_json_from_response(text):
     return text.strip()
 
 
+EVALUATION_FACTORS = (
+    'innovation',
+    'market_demand',
+    'feasibility',
+    'scalability',
+    'monetization_potential',
+    'team_resource_availability',
+    'time_to_market',
+    'future_trends',
+)
+
+
+def normalize_evaluation_data(evaluation_data):
+    """Validate and normalize AI evaluation output into a safe structure.
+
+    Keeps only recognized factors, clamps each score to an integer in 0..10,
+    and guarantees a string analysis. Malformed factors are dropped. If no
+    valid factor remains, returns an ``{'error': ...}`` dict instead so callers
+    never store or render unusable data.
+    """
+    if not isinstance(evaluation_data, dict):
+        return {'error': 'Invalid evaluation response from AI'}
+    if 'error' in evaluation_data:
+        return evaluation_data
+
+    normalized = {}
+    for factor in EVALUATION_FACTORS:
+        raw = evaluation_data.get(factor)
+        if not isinstance(raw, dict):
+            continue
+
+        score = raw.get('score')
+        if isinstance(score, bool):
+            continue
+        try:
+            score = int(round(float(score)))
+        except (TypeError, ValueError):
+            continue
+        score = max(0, min(10, score))
+
+        analysis = raw.get('analysis')
+        analysis = analysis.strip() if isinstance(analysis, str) else ''
+        if not analysis:
+            analysis = 'No analysis provided.'
+
+        normalized[factor] = {'score': score, 'analysis': analysis}
+
+    if not normalized:
+        return {'error': 'AI response did not contain any valid evaluation factors'}
+    return normalized
+
+
 # Idea Validation
 def validate_idea_content(title, description):
     """
@@ -422,13 +474,14 @@ def authenticate_user(username, password):
 
 def save_idea_evaluation(user_id, title, description, evaluation_data, poml_data=None):
     """Save an idea evaluation to the database."""
+    evaluation_data = normalize_evaluation_data(evaluation_data)
     conn = get_db_connection()
     
     # Calculate overall score
     if isinstance(evaluation_data, dict) and 'error' not in evaluation_data:
         scores = [data['score'] for data in evaluation_data.values()
                  if isinstance(data, dict) and 'score' in data]
-        overall_score = sum(scores) / len(scores) if scores else 0
+        overall_score = round(sum(scores) / len(scores), 1) if scores else 0
     else:
         overall_score = 0
     
@@ -659,7 +712,7 @@ Please provide a score from 0-10 and a brief analysis for each of the following 
         
         try:
             evaluation_data = json.loads(ai_message)
-            return evaluation_data
+            return normalize_evaluation_data(evaluation_data)
         except json.JSONDecodeError:
             return {"error": "Invalid JSON response from AI", "raw_response": ai_message}
     
