@@ -1,85 +1,94 @@
-<!-- register.html -->
 {% extends "base.html" %}
 
-{% block title %}Register - IDEAFORGE AI{% endblock %}
+{% block title %}Register - IdeaForge AI{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center" style="min-height: 70vh; align-items: center;">
-    <div class="col-md-6 col-lg-5">
-        <div class="text-center mb-4">
-            <div style="font-size: 3rem; margin-bottom: 1rem;">
-                <i class="fas fa-lightbulb" style="background: linear-gradient(135deg, #9D4EDD, #C77DFF); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;"></i>
-            </div>
-            <h1 style="font-size: 2rem; margin-bottom: 0.5rem;">Create Account</h1>
-            <p style="color: var(--text-secondary);">Join IDEAFORGE and start evaluating your ideas</p>
+<div class="auth-shell">
+    <aside class="auth-aside">
+        <div>
+            <span class="eyebrow"><i class="bi bi-stars"></i> Start your workspace</span>
+            <h2>Your next great product starts with a sharper question.</h2>
+            <p>Create an account to score ideas across eight strategic factors and generate a build-ready POML blueprint.</p>
+            <ul class="auth-points">
+                <li><i class="bi bi-check-circle-fill"></i><span>Email verification keeps your account secure</span></li>
+                <li><i class="bi bi-check-circle-fill"></i><span>Unlimited idea evaluations with saved history</span></li>
+                <li><i class="bi bi-check-circle-fill"></i><span>Favorites, comparisons, and portfolio analytics</span></li>
+            </ul>
         </div>
-        
-        <div class="card">
-            <div class="card-body">
-                <form method="POST" action="{{ url_for('register') }}">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <div class="clay-input-group">
-                        <i class="fas fa-user input-icon"></i>
-                        <label for="username" class="form-label">Username</label>
-                        <input type="text" 
-                               class="form-control" 
-                               id="username" 
-                               name="username" 
-                               placeholder="Choose a username"
-                               required>
-                    </div>
-                    
-                    <div class="clay-input-group">
-                        <i class="fas fa-envelope input-icon"></i>
-                        <label for="email" class="form-label">Email Address</label>
-                        <input type="email" 
-                               class="form-control" 
-                               id="email" 
-                               name="email" 
-                               placeholder="your@email.com"
-                               required>
-                    </div>
-                    
-                    <div class="clay-input-group">
-                        <i class="fas fa-lock input-icon"></i>
-                        <label for="password" class="form-label">Password</label>
-                        <input type="password" 
-                               class="form-control" 
-                               id="password" 
-                               name="password" 
-                               placeholder="Create a strong password"
-                               required>
-                    </div>
-                    
-                    <div class="clay-input-group">
-                        <i class="fas fa-check-circle input-icon"></i>
-                        <label for="confirm_password" class="form-label">Confirm Password</label>
-                        <input type="password" 
-                               class="form-control" 
-                               id="confirm_password" 
-                               name="confirm_password" 
-                               placeholder="Re-enter your password"
-                               required>
-                    </div>
-                    
-                    <button type="submit" class="btn btn-primary w-100">
-                        <i class="fas fa-user-plus me-2"></i>Create Account
-                    </button>
-                    <p style="color: var(--text-muted); font-size: 0.8125rem; margin: 0.75rem 0 0; text-align: center;">
-                        We will email you a verification link. You must verify before signing in.
-                    </p>
-                </form>
-                
-                <div style="text-align: center; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--border-color);">
-                    <p style="color: var(--text-secondary); margin: 0;">
-                        Already have an account? 
-                        <a href="{{ url_for('login') }}" style="color: var(--primary-purple); font-weight: 600; text-decoration: none;">
-                            Sign in
-                        </a>
-                    </p>
+        <div class="auth-quote">
+            <strong>Premium signal, zero noise.</strong>
+            A clear scorecard for every idea in your portfolio.
+        </div>
+    </aside>
+
+    <section class="auth-card">
+        <div class="auth-card-head">
+            <span class="brand-mark"><i class="bi bi-hexagon-fill"></i></span>
+            <h1>Create Account</h1>
+            <p>Join IdeaForge and start evaluating your ideas.</p>
+        </div>
+
+        <form method="POST" action="{{ url_for('register') }}" class="form-grid" autocomplete="on">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="field">
+                <label for="username" class="label">Username <span class="label-hint">3–30 characters</span></label>
+                <div class="input-wrap">
+                    <i class="bi bi-person"></i>
+                    <input type="text" class="input" id="username" name="username"
+                           placeholder="Choose a username" maxlength="30" autocomplete="username" required>
                 </div>
             </div>
+
+            <div class="field">
+                <label for="email" class="label">Email address</label>
+                <div class="input-wrap">
+                    <i class="bi bi-envelope"></i>
+                    <input type="email" class="input" id="email" name="email"
+                           placeholder="your@email.com" maxlength="254" autocomplete="email" required>
+                </div>
+            </div>
+
+            <div class="field-row">
+                <div class="field">
+                    <label for="password" class="label">Password</label>
+                    <div class="input-wrap">
+                        <i class="bi bi-lock"></i>
+                        <input type="password" class="input" id="password" name="password"
+                               placeholder="Create a strong password" autocomplete="new-password" required>
+                        <button type="button" class="input-action" data-toggle-password="password" aria-label="Show password">
+                            <i class="bi bi-eye"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="field">
+                    <label for="confirm_password" class="label">Confirm password</label>
+                    <div class="input-wrap">
+                        <i class="bi bi-shield-check"></i>
+                        <input type="password" class="input" id="confirm_password" name="confirm_password"
+                               placeholder="Re-enter password" autocomplete="new-password" required>
+                    </div>
+                </div>
+            </div>
+
+            <div class="field-help">
+                <span>At least 10 characters with a letter and a number.</span>
+                <span>Verification email required.</span>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block btn-lg">
+                <i class="bi bi-person-plus"></i><span>Create Account</span>
+            </button>
+        </form>
+
+        <div class="auth-foot">
+            We will email you a verification link. You must verify before signing in.
         </div>
-    </div>
+        <div class="auth-foot">
+            Already have an account?
+            <a href="{{ url_for('login') }}">Sign in</a>
+        </div>
+    </section>
 </div>
 {% endblock %}

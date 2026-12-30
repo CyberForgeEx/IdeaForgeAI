@@ -1,124 +1,94 @@
-<!-- dashboard.html -->
 {% extends "base.html" %}
 
-{% block title %}Dashboard - IDEAFORGE AI{% endblock %}
+{% block title %}Dashboard - IdeaForge AI{% endblock %}
 
 {% block content %}
-<div class="mb-5">
-    <h1 class="mb-2">Welcome back, {{ user.username }}!</h1>
-    <p style="color: var(--text-secondary); font-size: 1.0625rem;">Here's an overview of your idea portfolio</p>
+<div class="page-head">
+    <div class="page-head-copy">
+        <span class="eyebrow"><i class="bi bi-grid-1x2"></i> Command center</span>
+        <h1>Welcome back, {{ user.username }}</h1>
+        <p>Here is the latest pulse on your idea portfolio.</p>
+    </div>
+    <div class="page-head-actions">
+        <a href="{{ url_for('evaluate') }}" class="btn btn-primary">
+            <i class="bi bi-sparkles"></i><span>Evaluate new idea</span>
+        </a>
+        <a href="{{ url_for('statistics') }}" class="btn btn-outline">
+            <i class="bi bi-bar-chart"></i><span>Analytics</span>
+        </a>
+    </div>
 </div>
 
 {% if stats.total_ideas == 0 %}
-<div class="card text-center" style="padding: 3rem;">
-    <div class="card-body">
-        <div style="font-size: 4rem; color: var(--primary-purple); margin-bottom: 1.5rem;">
-            <i class="fas fa-lightbulb"></i>
-        </div>
-        <h2 style="margin-bottom: 1rem;">Ready to Start?</h2>
-        <p style="color: var(--text-secondary); font-size: 1.125rem; margin-bottom: 2rem;">
-            You haven't evaluated any ideas yet. Let's begin your innovation journey!
-        </p>
-        <a href="{{ url_for('evaluate') }}" class="btn btn-primary">
-            <i class="fas fa-plus-circle me-2"></i>Evaluate Your First Idea
+<section class="empty-state">
+    <div class="empty-icon"><i class="bi bi-lightbulb"></i></div>
+    <h2>Ready to start?</h2>
+    <p>You haven't evaluated any ideas yet. Submit your first concept and get an executive scorecard in seconds.</p>
+    <div class="empty-actions">
+        <a href="{{ url_for('evaluate') }}" class="btn btn-primary btn-lg">
+            <i class="bi bi-plus-circle"></i><span>Evaluate your first idea</span>
         </a>
     </div>
-</div>
+</section>
 {% else %}
-<!-- Stats Dashboard Grid -->
-<div class="dashboard-grid mb-5">
-    <div class="card">
-        <div class="card-body text-center">
-            <div style="font-size: 2rem; color: var(--primary-purple); margin-bottom: 1rem;">
-                <i class="fas fa-folder-open"></i>
-            </div>
-            <h3 style="font-size: 0.875rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem;">Total Ideas</h3>
-            <p style="font-size: 2.5rem; font-weight: 700; color: var(--text-primary); margin: 0;">{{ stats.total_ideas }}</p>
+<div class="stat-grid">
+    <article class="stat-card">
+        <div class="stat-top">
+            <span class="stat-icon"><i class="bi bi-collection"></i></span>
+            <span class="stat-kicker">Portfolio</span>
         </div>
-    </div>
-    
-    <div class="card">
-        <div class="card-body text-center">
-            <div style="font-size: 2rem; color: var(--accent-glow); margin-bottom: 1rem;">
-                <i class="fas fa-chart-line"></i>
-            </div>
-            <h3 style="font-size: 0.875rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem;">Average Score</h3>
-            <p style="font-size: 2.5rem; font-weight: 700; color: var(--text-primary); margin: 0;">{{ stats.avg_score | round(1) }}</p>
+        <div class="stat-value">{{ stats.total_ideas }}</div>
+        <div class="stat-label">Total ideas evaluated</div>
+    </article>
+
+    <article class="stat-card is-cyan">
+        <div class="stat-top">
+            <span class="stat-icon"><i class="bi bi-activity"></i></span>
+            <span class="stat-kicker">Performance</span>
         </div>
-    </div>
-    
-    <div class="card">
-        <div class="card-body text-center">
-            <div style="font-size: 2rem; color: var(--success); margin-bottom: 1rem;">
-                <i class="fas fa-star"></i>
-            </div>
-            <h3 style="font-size: 0.875rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 0.75rem;">Best Score</h3>
-            <p style="font-size: 2.5rem; font-weight: 700; color: var(--text-primary); margin: 0;">{{ stats.best_score }}</p>
+        <div class="stat-value">{{ stats.avg_score | round(1) }}</div>
+        <div class="stat-label">Average overall score</div>
+    </article>
+
+    <article class="stat-card is-gold">
+        <div class="stat-top">
+            <span class="stat-icon"><i class="bi bi-trophy"></i></span>
+            <span class="stat-kicker">Top score</span>
         </div>
-    </div>
+        <div class="stat-value">{{ stats.best_score }}</div>
+        <div class="stat-label">Best idea score</div>
+    </article>
 </div>
 
-<!-- Recent Ideas Section -->
-<div class="card">
-    <div class="card-header d-flex justify-content-between align-items-center">
-        <span><i class="fas fa-clock me-2"></i>Recent Ideas</span>
-        <a href="{{ url_for('my_ideas') }}" class="btn btn-sm btn-secondary" style="padding: 0.5rem 1rem;">
-            <i class="fas fa-list me-1"></i>View All
-        </a>
+<section class="card">
+    <div class="card-head">
+        <h2><i class="bi bi-clock-history"></i> Recent ideas</h2>
+        <a href="{{ url_for('my_ideas') }}" class="link-arrow">View all <i class="bi bi-arrow-right"></i></a>
     </div>
-    <div class="card-body" style="padding: 0;">
-        {% if recent_ideas %}
-        <div class="table-responsive">
-            <table class="table table-dark" style="margin-bottom: 0;">
-                <thead>
-                    <tr style="border-bottom: 1px solid var(--glass-border);">
-                        <th style="padding: 1.25rem 1.75rem; font-weight: 600; font-size: 0.875rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Title</th>
-                        <th style="padding: 1.25rem 1.75rem; font-weight: 600; font-size: 0.875rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Score</th>
-                        <th style="padding: 1.25rem 1.75rem; font-weight: 600; font-size: 0.875rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Created</th>
-                        <th style="padding: 1.25rem 1.75rem; font-weight: 600; font-size: 0.875rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em;">Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for idea in recent_ideas %}
-                    <tr style="border-bottom: 1px solid var(--border-color); transition: var(--transition);" 
-                        onmouseover="this.style.background='var(--glass-bg)'" 
-                        onmouseout="this.style.background='transparent'">
-                        <td style="padding: 1.25rem 1.75rem; color: var(--text-primary); font-weight: 500;">
-                            <i class="fas fa-lightbulb me-2" style="color: var(--primary-purple);"></i>{{ idea.title }}
-                        </td>
-                        <td style="padding: 1.25rem 1.75rem;">
-                            <span style="background: linear-gradient(135deg, var(--primary-purple), var(--secondary-purple)); padding: 0.375rem 0.875rem; border-radius: 20px; font-weight: 600; font-size: 0.875rem;">
-                                {{ idea.overall_score | round(1) }}
-                            </span>
-                        </td>
-                        <td style="padding: 1.25rem 1.75rem; color: var(--text-secondary);">{{ idea.created_at | format_datetime('short') }}</td>
-                        <td style="padding: 1.25rem 1.75rem;">
-                            <a href="{{ url_for('view_idea', idea_id=idea.id) }}" class="btn btn-sm btn-secondary">
-                                <i class="fas fa-eye me-1"></i>View
-                            </a>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+    {% if recent_ideas %}
+    <div class="idea-rows">
+        {% for idea in recent_ideas %}
+        <div class="idea-row">
+            <div class="idea-row-title">
+                <span class="idea-glyph"><i class="bi bi-lightbulb"></i></span>
+                <div style="min-width: 0;">
+                    <a href="{{ url_for('view_idea', idea_id=idea.id) }}" class="idea-name">{{ idea.title }}</a>
+                    <span class="idea-meta">Scored evaluation &middot; {{ idea.created_at | format_datetime('short') }}</span>
+                </div>
+            </div>
+            <span class="score-pill {% if idea.overall_score >= 7.5 %}is-high{% elif idea.overall_score >= 5 %}is-mid{% else %}is-low{% endif %}">
+                {{ idea.overall_score | round(1) }} / 10
+            </span>
+            <span class="idea-date">{{ idea.created_at | format_datetime('short') }}</span>
+            <a href="{{ url_for('view_idea', idea_id=idea.id) }}" class="btn btn-ghost btn-sm">
+                <i class="bi bi-eye"></i><span>View</span>
+            </a>
         </div>
-        {% else %}
-        <div style="padding: 2rem; text-align: center; color: var(--text-muted);">
-            <i class="fas fa-inbox" style="font-size: 2rem; margin-bottom: 1rem;"></i>
-            <p>No recent ideas. <a href="{{ url_for('evaluate') }}" style="color: var(--primary-purple);">Evaluate a new one!</a></p>
-        </div>
-        {% endif %}
+        {% endfor %}
     </div>
-</div>
+    {% else %}
+    <div class="card-pad muted">No recent ideas. <a href="{{ url_for('evaluate') }}">Evaluate a new one</a>.</div>
+    {% endif %}
+</section>
 {% endif %}
-
-<!-- Quick Actions -->
-<div class="mt-4 d-flex gap-3 flex-wrap">
-    <a href="{{ url_for('evaluate') }}" class="btn btn-primary">
-        <i class="fas fa-plus-circle me-2"></i>Evaluate New Idea
-    </a>
-    <a href="{{ url_for('my_ideas') }}" class="btn btn-secondary">
-        <i class="fas fa-folder-open me-2"></i>All Ideas
-    </a>
-</div>
 {% endblock %}

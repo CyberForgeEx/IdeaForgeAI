@@ -35,7 +35,7 @@ The app includes:
 - **Comparison** — compare 2–4 ideas side by side, with a highest-scoring winner card.
 - **Statistics** — average/highest/lowest scores, per-factor averages, best/worst idea, ranked list.
 - **Security** — email verification required before login, hashed single-use verification tokens, CSRF protection on state-changing requests, autoescaped Jinja2 templates, HttpOnly/SameSite session cookies, session rotation on login, login/registration/evaluation/verification rate limiting, security headers, debug mode off by default. See [SECURITY.md](SECURITY.md) for the review and reproduction guide.
-- **UI** — responsive dark "claymorphic" theme with a collapsible sidebar (Bootstrap 5, Font Awesome 6, Bootstrap Icons).
+- **UI** — premium dark "aurora glass" interface: floating top navigation, editorial serif display type, animated score rings, responsive card/table views, toast notifications, and a custom CSS design system (Bootstrap Icons + Google Fonts).
 
 ## Project Structure
 ```
@@ -53,8 +53,11 @@ IdeaForgeAI/
 ├── Prompt                       # Prompt template to feed generated POML into an AI agent
 ├── assets/
 │   └── logo.png                 # Project logo used in README
+├── static/
+│   ├── css/premium.css          # Custom premium design system (layout, components, responsive rules)
+│   └── js/premium.js            # Nav, password reveal, compare, favorite, POML copy, toasts
 ├── templates/
-│   ├── base.html                # Layout, styles, sidebar, flash messages, CSRF meta tag
+│   ├── base.html                # Top-nav layout, flash toasts, CSRF meta tag, asset includes
 │   ├── index.html               # Landing page
 │   ├── login.html               # Login form
 │   ├── register.html            # Registration form
@@ -270,7 +273,7 @@ Copyright (c) 2025 Vasan Dilaksan.
 ## Acknowledgements
 - [Flask](https://flask.palletsprojects.com/) for the lightweight web framework.
 - [Groq](https://groq.com/) for AI API integration.
-- [Bootstrap](https://getbootstrap.com/), [Font Awesome](https://fontawesome.com/), and [Bootstrap Icons](https://icons.getbootstrap.com/) for the UI.
+- [Bootstrap Icons](https://icons.getbootstrap.com/) and [Google Fonts](https://fonts.google.com/) (Manrope, Instrument Serif) for the UI.
 - The [Python](https://www.python.org/) community for robust libraries.
 
 Thank you for using IdeaForge! 🚀

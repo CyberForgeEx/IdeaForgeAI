@@ -1,68 +1,70 @@
-<!-- login.html -->
 {% extends "base.html" %}
 
-{% block title %}Login - IDEAFORGE AI{% endblock %}
+{% block title %}Login - IdeaForge AI{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center" style="min-height: 70vh; align-items: center;">
-    <div class="col-md-6 col-lg-5">
-        <div class="text-center mb-4">
-            <div style="font-size: 3rem; margin-bottom: 1rem;">
-                <i class="fas fa-lightbulb" style="background: linear-gradient(135deg, #9D4EDD, #C77DFF); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;"></i>
-            </div>
-            <h1 style="font-size: 2rem; margin-bottom: 0.5rem;">Welcome Back</h1>
-            <p style="color: var(--text-secondary);">Sign in to continue your innovation journey</p>
+<div class="auth-shell">
+    <aside class="auth-aside">
+        <div>
+            <span class="eyebrow"><i class="bi bi-hexagon-fill"></i> IdeaForge Intelligence Suite</span>
+            <h2>Welcome back to your idea workshop.</h2>
+            <p>Pick up where you left off — your scored ideas, favorites, analytics, and POML blueprints are ready.</p>
+            <ul class="auth-points">
+                <li><i class="bi bi-check-circle-fill"></i><span>Eight-factor AI evaluation with written analysis</span></li>
+                <li><i class="bi bi-check-circle-fill"></i><span>Side-by-side comparison and portfolio analytics</span></li>
+                <li><i class="bi bi-check-circle-fill"></i><span>Copy-ready POML documents for AI development</span></li>
+            </ul>
         </div>
-        
-        <div class="card">
-            <div class="card-body">
-                <form method="POST" action="{{ url_for('login') }}">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <div class="clay-input-group">
-                        <i class="fas fa-user input-icon"></i>
-                        <label for="username" class="form-label">Username or Email</label>
-                        <input type="text" 
-                               class="form-control" 
-                               id="username" 
-                               name="username" 
-                               placeholder="Enter your username or email"
-                               required>
-                    </div>
-                    
-                    <div class="clay-input-group">
-                        <i class="fas fa-lock input-icon"></i>
-                        <label for="password" class="form-label">Password</label>
-                        <input type="password" 
-                               class="form-control" 
-                               id="password" 
-                               name="password" 
-                               placeholder="Enter your password"
-                               required>
-                    </div>
-                    
-                    <button type="submit" class="btn btn-primary w-100">
-                        <i class="fas fa-sign-in-alt me-2"></i>Sign In
+        <div class="auth-quote">
+            <strong>Clarity before code.</strong>
+            Validate the market, the model, and the moment — before writing a single line.
+        </div>
+    </aside>
+
+    <section class="auth-card">
+        <div class="auth-card-head">
+            <span class="brand-mark"><i class="bi bi-hexagon-fill"></i></span>
+            <h1>Welcome Back</h1>
+            <p>Sign in to continue your innovation journey.</p>
+        </div>
+
+        <form method="POST" action="{{ url_for('login') }}" class="form-grid" autocomplete="on">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="field">
+                <label for="username" class="label">Username or email</label>
+                <div class="input-wrap">
+                    <i class="bi bi-person"></i>
+                    <input type="text" class="input" id="username" name="username"
+                           placeholder="Enter your username or email" autocomplete="username" required>
+                </div>
+            </div>
+
+            <div class="field">
+                <label for="password" class="label">Password</label>
+                <div class="input-wrap">
+                    <i class="bi bi-lock"></i>
+                    <input type="password" class="input" id="password" name="password"
+                           placeholder="Enter your password" autocomplete="current-password" required>
+                    <button type="button" class="input-action" data-toggle-password="password" aria-label="Show password">
+                        <i class="bi bi-eye"></i>
                     </button>
-                </form>
-                
-                <div style="text-align: center; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--border-color);">
-                    <p style="color: var(--text-secondary); margin: 0;">
-                        Need to verify your email or resend the link?
-                        <a href="{{ url_for('verify_email_pending') }}" style="color: var(--primary-purple); font-weight: 600; text-decoration: none;">
-                            Verify Email
-                        </a>
-                    </p>
-                </div>
-                <div style="text-align: center; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--border-color);">
-                    <p style="color: var(--text-secondary); margin: 0;">
-                        Don't have an account? 
-                        <a href="{{ url_for('register') }}" style="color: var(--primary-purple); font-weight: 600; text-decoration: none;">
-                            Create one
-                        </a>
-                    </p>
                 </div>
             </div>
+
+            <button type="submit" class="btn btn-primary btn-block btn-lg">
+                <i class="bi bi-box-arrow-in-right"></i><span>Sign in</span>
+            </button>
+        </form>
+
+        <div class="auth-foot">
+            Need to verify your email or resend the link?
+            <a href="{{ url_for('verify_email_pending') }}">Verify email</a>
         </div>
-    </div>
+        <div class="auth-foot">
+            Don't have an account?
+            <a href="{{ url_for('register') }}">Create one</a>
+        </div>
+    </section>
 </div>
 {% endblock %}

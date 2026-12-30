@@ -1,105 +1,97 @@
-<!-- evaluate.html -->
 {% extends "base.html" %}
 
-{% block title %}Evaluate Idea - IDEAFORGE AI{% endblock %}
+{% block title %}Evaluate Idea - IdeaForge AI{% endblock %}
 
 {% block content %}
-<div class="mb-5">
-    <h1 class="mb-2">Evaluate New Idea</h1>
-    <p style="color: var(--text-secondary); font-size: 1.0625rem;">
-        <i class="fas fa-magic me-2" style="color: var(--primary-purple);"></i>
-        Harness AI to analyze your software project's potential
-    </p>
+<div class="page-head">
+    <div class="page-head-copy">
+        <span class="eyebrow"><i class="bi bi-sparkles"></i> AI evaluation studio</span>
+        <h1>Evaluate a new idea</h1>
+        <p>Describe the product you want to build. IdeaForge validates it, scores eight strategic factors, and drafts a POML blueprint.</p>
+    </div>
+    <div class="page-head-actions">
+        <a href="{{ url_for('dashboard') }}" class="btn btn-outline">
+            <i class="bi bi-arrow-left"></i><span>Back to dashboard</span>
+        </a>
+    </div>
 </div>
 
-<div class="row justify-content-center">
-    <div class="col-lg-10">
-        <div class="card">
-            <div class="card-header">
-                <i class="fas fa-lightbulb me-2"></i>Project Details
-            </div>
-            <div class="card-body">
-                <form method="POST" action="{{ url_for('evaluate') }}">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <div class="clay-input-group">
-                        <i class="fas fa-heading input-icon"></i>
-                        <label for="title" class="form-label">Idea Title</label>
-                        <input type="text" 
-                               class="form-control" 
-                               id="title" 
-                               name="title" 
-                               maxlength="200"
-                               placeholder="e.g., AI-Powered Task Manager"
-                               required>
-                    </div>
-                    
-                    <div class="mb-4">
-                        <label for="idea_description" class="form-label">
-                            <i class="fas fa-align-left me-2" style="color: var(--primary-purple);"></i>
-                            Idea Description
-                        </label>
-                        <textarea class="form-control" 
-                                  id="idea_description" 
-                                  name="idea_description" 
-                                  rows="8" 
-                                  placeholder="Describe your software idea in detail. Include the problem it solves, target audience, key features, and any unique value propositions..."
-                                  required></textarea>
-                        <small style="color: var(--text-muted); font-size: 0.875rem; margin-top: 0.5rem; display: block;">
-                            <i class="fas fa-info-circle me-1"></i>
-                            Provide as much detail as possible for a comprehensive evaluation
-                        </small>
-                    </div>
-                    
-                    <div class="d-flex gap-3 flex-wrap">
-                        <button type="submit" class="btn btn-primary">
-                            <i class="fas fa-wand-magic-sparkles me-2"></i>Evaluate with AI
-                        </button>
-                        <a href="{{ url_for('dashboard') }}" class="btn btn-secondary">
-                            <i class="fas fa-arrow-left me-2"></i>Back to Dashboard
-                        </a>
-                    </div>
-                </form>
-            </div>
+<div class="workspace">
+    <section class="card">
+        <div class="card-head">
+            <h2><i class="bi bi-pencil-square"></i> Project brief</h2>
+            <span class="card-sub">Step 1 of 1</span>
         </div>
-        
-        <!-- Info Cards -->
-        <div class="dashboard-grid mt-4">
-            <div class="card">
-                <div class="card-body">
-                    <div style="color: var(--primary-purple); font-size: 1.5rem; margin-bottom: 0.75rem;">
-                        <i class="fas fa-chart-bar"></i>
+        <div class="card-pad">
+            <form method="POST" action="{{ url_for('evaluate') }}" class="form-grid" data-evaluate-form>
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                <div class="field">
+                    <label for="title" class="label">
+                        Idea title
+                        <span class="label-hint">10–200 characters</span>
+                    </label>
+                    <div class="input-wrap">
+                        <i class="bi bi-type-h1"></i>
+                        <input type="text" class="input" id="title" name="title"
+                               maxlength="200" placeholder="e.g., AI-Powered Task Manager"
+                               value="{{ title|default('', true) }}" required>
                     </div>
-                    <h3 style="font-size: 1rem; margin-bottom: 0.5rem;">Comprehensive Scoring</h3>
-                    <p style="color: var(--text-secondary); font-size: 0.875rem; margin: 0;">
-                        Get detailed scores across multiple evaluation factors
-                    </p>
                 </div>
-            </div>
-            
-            <div class="card">
-                <div class="card-body">
-                    <div style="color: var(--accent-glow); font-size: 1.5rem; margin-bottom: 0.75rem;">
-                        <i class="fas fa-brain"></i>
+
+                <div class="field">
+                    <label for="idea_description" class="label">
+                        Idea description
+                        <span class="label-hint"><span data-description-count>0</span> / 3000</span>
+                    </label>
+                    <textarea class="textarea" id="idea_description" name="idea_description"
+                              rows="10" maxlength="3000" data-counter="[data-description-count]"
+                              placeholder="Describe your software idea in detail. Include the problem it solves, target audience, key features, and any unique value proposition..."
+                              required>{{ description|default('', true) }}</textarea>
+                    <div class="field-help">
+                        <span>The richer the context, the sharper the evaluation.</span>
+                        <span>Minimum 50 characters.</span>
                     </div>
-                    <h3 style="font-size: 1rem; margin-bottom: 0.5rem;">AI-Powered Insights</h3>
-                    <p style="color: var(--text-secondary); font-size: 0.875rem; margin: 0;">
-                        Advanced analysis of feasibility and market potential
-                    </p>
                 </div>
-            </div>
-            
-            <div class="card">
-                <div class="card-body">
-                    <div style="color: var(--success); font-size: 1.5rem; margin-bottom: 0.75rem;">
-                        <i class="fas fa-bolt"></i>
-                    </div>
-                    <h3 style="font-size: 1rem; margin-bottom: 0.5rem;">Instant Results</h3>
-                    <p style="color: var(--text-secondary); font-size: 0.875rem; margin: 0;">
-                        Receive your evaluation report in seconds
-                    </p>
+
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-primary btn-lg" data-submit-label>
+                        <i class="bi bi-stars"></i><span>Evaluate with AI</span>
+                    </button>
+                    <a href="{{ url_for('dashboard') }}" class="btn btn-ghost">
+                        <i class="bi bi-x-lg"></i><span>Cancel</span>
+                    </a>
                 </div>
-            </div>
+            </form>
         </div>
-    </div>
+    </section>
+
+    <aside class="workspace-side">
+        <section class="side-card">
+            <h3><i class="bi bi-clipboard-check"></i> What makes a strong brief</h3>
+            <ul class="side-list">
+                <li><i class="bi bi-check2-circle"></i><span>Name the problem and who feels it.</span></li>
+                <li><i class="bi bi-check2-circle"></i><span>Describe the core workflow and key features.</span></li>
+                <li><i class="bi bi-check2-circle"></i><span>Mention the stack, platform, or delivery model.</span></li>
+                <li><i class="bi bi-check2-circle"></i><span>Explain why now — trends or market shifts.</span></li>
+            </ul>
+            <div class="prompt-hints">
+                <span class="chip">SaaS</span>
+                <span class="chip">AI</span>
+                <span class="chip">Mobile</span>
+                <span class="chip">Marketplace</span>
+                <span class="chip">Automation</span>
+            </div>
+        </section>
+
+        <section class="side-card">
+            <h3><i class="bi bi-diagram-3"></i> What you receive</h3>
+            <ul class="side-list">
+                <li><i class="bi bi-bar-chart"></i><span>Scores for 8 factors with written reasoning.</span></li>
+                <li><i class="bi bi-stars"></i><span>A copy-ready POML blueprint for AI builders.</span></li>
+                <li><i class="bi bi-collection"></i><span>A saved record you can compare and favorite.</span></li>
+            </ul>
+        </section>
+    </aside>
 </div>
 {% endblock %}
