@@ -26,7 +26,7 @@ generates a **POML** (Prompt Orchestration Markup Language) JSON document that y
 can copy into AI coding platforms to start building the MVP.
 
 The app includes:
-- **User accounts** — registration, login, logout, hashed passwords (Werkzeug), server-side sessions.
+- **User accounts** — registration with email verification, login, POST logout, hashed passwords (Werkzeug/scrypt), server-side sessions, case-insensitive unique usernames/emails.
 - **Idea validation** — length checks, repetition detection, keyword checks, non-software filters, and optional AI validation.
 - **AI evaluation** — 8 factors scored 0–10: innovation, market demand, feasibility, scalability, monetization potential, team/resource availability, time to market, future trends.
 - **POML generation** — structured JSON produced by the AI and viewable/copyable from the POML page.
@@ -34,7 +34,7 @@ The app includes:
 - **Favorites** — star/unstar ideas via AJAX and view them on a dedicated page.
 - **Comparison** — compare 2–4 ideas side by side, with a highest-scoring winner card.
 - **Statistics** — average/highest/lowest scores, per-factor averages, best/worst idea, ranked list.
-- **Security** — CSRF protection on state-changing requests, autoescaped Jinja2 templates, HttpOnly/SameSite session cookies, debug mode off by default.
+- **Security** — email verification required before login, hashed single-use verification tokens, CSRF protection on state-changing requests, autoescaped Jinja2 templates, HttpOnly/SameSite session cookies, session rotation on login, login/registration/evaluation/verification rate limiting, security headers, debug mode off by default. See [SECURITY.md](SECURITY.md) for the review and reproduction guide.
 - **UI** — responsive dark "claymorphic" theme with a collapsible sidebar (Bootstrap 5, Font Awesome 6, Bootstrap Icons).
 
 ## Project Structure
@@ -48,6 +48,7 @@ IdeaForgeAI/
 ├── .gitignore                   # Ignores .venv, .env, __pycache__, *.db, caches, etc.
 ├── LICENSE                      # MIT License
 ├── README.md                    # This file
+├── SECURITY.md                  # Security review findings, fixes, and reproduction steps
 ├── Contributing.md              # Contribution guidelines
 ├── Prompt                       # Prompt template to feed generated POML into an AI agent
 ├── assets/
@@ -57,6 +58,7 @@ IdeaForgeAI/
 │   ├── index.html               # Landing page
 │   ├── login.html               # Login form
 │   ├── register.html            # Registration form
+│   ├── verify_email_sent.html   # Check-your-email page + resend form
 │   ├── dashboard.html           # Dashboard summary + recent ideas
 │   ├── evaluate.html            # Idea submission form
 │   ├── my_ideas.html            # Idea list with compare + delete actions
@@ -67,12 +69,14 @@ IdeaForgeAI/
 │   ├── statistics.html          # Analytics dashboard
 │   ├── 400.html                 # Bad request error page
 │   ├── 404.html                 # Not found error page
+│   ├── 413.html                 # Payload too large error page
 │   └── 500.html                 # Server error page
 └── tests/
     ├── test_routes.py           # Route/status/rendering tests
     ├── test_scoring.py          # Normalization, scoring, validation tests
     ├── test_poml.py             # JSON extraction, POML generation, persistence tests
-    └── test_security.py         # CSRF, headers, XSS escaping, config tests
+    ├── test_security.py         # CSRF, headers, XSS escaping, config tests
+    └── test_email_verification.py # Email verification, tokens, SMTP, migration tests
 ```
 
 The SQLite database `idea_evaluator.db` is created automatically next to
@@ -118,12 +122,22 @@ cp .env.example .env        # Windows: copy .env.example .env
 Edit `.env`:
 ```dotenv
 FLASK_SECRET_KEY=<long random string>   # generate: python -c "import secrets; print(secrets.token_hex(32))"
+APP_BASE_URL=http://127.0.0.1:5000      # public base URL used in verification emails
+MAIL_SERVER=smtp.example.com            # SMTP server for verification emails
+MAIL_PORT=587
+MAIL_USE_TLS=1
+MAIL_USERNAME=<smtp username>
+MAIL_PASSWORD=<smtp password>
+MAIL_SENDER=no-reply@example.com
 GROQ_API_KEY=<your Groq API key>
 FLASK_DEBUG=0                           # set to 1 only while developing
 SESSION_COOKIE_SECURE=0                 # set to 1 when serving over HTTPS
 ```
 `.env` is git-ignored — never commit it. If `FLASK_SECRET_KEY` is unset, the app
 generates a random per-process key and logs a warning (sessions reset on restart).
+Email verification requires `MAIL_SERVER` (and usually `MAIL_USERNAME` /
+`MAIL_PASSWORD`). Without SMTP configuration no email is sent and no token is
+logged unless `FLASK_DEBUG=1` (development only).
 
 ## Running Locally
 ```bash
@@ -140,9 +154,12 @@ The debugger is **off by default**; enable it only for local development with
 
 ## How to Use (Step-by-Step)
 
-1. **Create an account or log in.**
+1. **Create an account and verify your email.**
    Open `/register`, choose a username (3–30 characters; letters, numbers, `.`, `_`, `-`),
-   a valid email, and a password of at least 8 characters. Then log in at `/login`.
+   a valid email, and a password of at least 10 characters containing at least one letter
+   and one number. After submitting, a verification link is emailed to you. Open
+   `/verify-email/<token>` to activate the account, then log in at `/login`. Unverified
+   accounts cannot log in; use `/verify-email` to resend a link.
 
 2. **Submit an idea.**
    Go to **Evaluate Idea** (`/evaluate`). Enter:
@@ -195,22 +212,31 @@ or with the virtual environment interpreter directly:
 The suite uses an isolated temporary SQLite database per test and mocks the Groq
 API — no real API calls or network access are needed. It covers all routes,
 invalid/empty payloads, scoring normalization and rounding, validation rules,
-POML JSON extraction and generation, CSRF protection, XSS escaping, and error pages.
+POML JSON extraction and generation, CSRF protection, XSS escaping, error pages,
+and the email-verification flow (hashed single-use tokens, expiry, resend,
+unverified-login blocking, SMTP sending, and legacy DB migration).
 
 ## Configuration Reference
 | Variable | Required | Description |
 | :--- | :---: | :--- |
 | `FLASK_SECRET_KEY` | Recommended | Session signing key. Random per-process key is used if unset. |
+| `APP_BASE_URL` | For email links | Public base URL used in verification emails (never derived from Host). |
+| `MAIL_SERVER` | For email verification | SMTP host. If unset, no verification email is sent. |
+| `MAIL_PORT` | No | SMTP port (default `587`). |
+| `MAIL_USE_TLS` / `MAIL_USE_SSL` | No | TLS/SSL toggles (defaults `1` / `0`). |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` / `MAIL_SENDER` | No | SMTP credentials and From address. |
+| `TRUSTED_HOSTS` | Recommended in production | Comma-separated allowed Host headers. |
+| `EMAIL_VERIFICATION_TTL_HOURS` | No | Verification token lifetime in hours (default `24`). |
 | `GROQ_API_KEY` | For AI features | Groq API key for validation, evaluation, and POML generation. |
 | `FLASK_DEBUG` | No | `1` enables the Flask debugger. Default off. |
 | `SESSION_COOKIE_SECURE` | No | `1` marks the session cookie Secure (use behind HTTPS). |
 
-Constants in `app.py` you may adjust: `GROQ_MODEL` (default `llama-3.3-70b-versatile`),
+Constants in `app.py` you may adjust: `GROQ_MODEL` (default `openai/gpt-oss-20b`),
 `GROQ_API_URL`, `TIMEZONE_OFFSET` (default UTC+4), and `DATABASE`.
 
 ## Database Management
 SQLite database at `idea_evaluator.db` (created on startup). Tables:
-- `users` — id, username (unique), email (unique), password_hash, created_at, last_login.
+- `users` — id, username (unique), email (unique, case-insensitive), password_hash, created_at, last_login, email_verified, verification_token_hash (SHA-256; raw token never stored), verification_token_expires, email_verified_at.
 - `ideas` — id, user_id, title, description, overall_score, evaluation_data (JSON), poml_data (JSON), created_at, updated_at.
 - `evaluation_factors` — id, idea_id, factor_name, score, analysis (normalized copy of factor scores).
 - `favorites` — id, user_id, idea_id, created_at (unique per user/idea).
@@ -227,6 +253,9 @@ idea cascades to its factors and favorites.
 ## Troubleshooting
 - **"Groq API key not configured"** — add `GROQ_API_KEY` to `.env` and restart the server.
 - **Evaluation fails with an API error** — check your key, Groq quota/credits, and network connectivity. The error text is shown in the flash message.
+- **"Please verify your email address before logging in"** — open the link sent at registration, or resend it from `/verify-email`.
+- **No verification email arrives** — configure `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SENDER`, and `APP_BASE_URL` in `.env`; check spam and server logs.
+- **Verification link invalid/expired** — links expire after 24 hours and work once; request a new one from `/verify-email`.
 - **Sessions reset on every restart** — set a persistent `FLASK_SECRET_KEY` in `.env`.
 - **`ModuleNotFoundError`** — activate the virtual environment and run `pip install -r requirements.txt`.
 - **`python: command not found`** — try `python3` or the full path to your Python executable.
