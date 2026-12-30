@@ -55,8 +55,12 @@ def test_register_duplicate_username(client):
     register(client, username='dupe', email='dupe@example.com')
     logout(client)
     res = register(client, username='dupe', email='dupe2@example.com')
-    assert res.status_code == 200
-    assert 'Username or email already exists' in res.get_data(as_text=True)
+    assert res.status_code == 302
+    assert '/verify-email' in res.headers['Location']
+    conn = appmod.get_db_connection()
+    count = conn.execute("SELECT COUNT(*) AS c FROM users WHERE username = 'dupe'").fetchone()['c']
+    conn.close()
+    assert count == 1
 
 
 def test_login_success_and_failure(client):

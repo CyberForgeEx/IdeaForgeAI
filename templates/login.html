@@ -47,6 +47,14 @@
                 
                 <div style="text-align: center; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--border-color);">
                     <p style="color: var(--text-secondary); margin: 0;">
+                        Need to verify your email or resend the link?
+                        <a href="{{ url_for('verify_email_pending') }}" style="color: var(--primary-purple); font-weight: 600; text-decoration: none;">
+                            Verify Email
+                        </a>
+                    </p>
+                </div>
+                <div style="text-align: center; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--border-color);">
+                    <p style="color: var(--text-secondary); margin: 0;">
                         Don't have an account? 
                         <a href="{{ url_for('register') }}" style="color: var(--primary-purple); font-weight: 600; text-decoration: none;">
                             Create one

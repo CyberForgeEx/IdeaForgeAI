@@ -2,16 +2,20 @@ from flask import Flask, render_template, request, jsonify, flash, redirect, url
 from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
 from collections import deque
+from email.message import EmailMessage
+import hashlib
 import hmac
 import requests
 import json
 import secrets
+import smtplib
 import sqlite3
 import os
 import re
+import ssl
 import threading
 import time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 
 # Load environment variables from .env file
@@ -34,8 +38,15 @@ app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE='Lax',
     SESSION_COOKIE_SECURE=os.environ.get('SESSION_COOKIE_SECURE', '0').lower() in ('1', 'true', 'yes'),
+    PERMANENT_SESSION_LIFETIME=timedelta(days=7),
     MAX_CONTENT_LENGTH=1024 * 1024,  # 1 MiB hard cap on request bodies
 )
+
+# Optional explicit host allow-list. Set TRUSTED_HOSTS (comma-separated) in
+# production so Flask rejects requests with forged Host headers.
+_trusted_hosts = [h.strip() for h in os.environ.get('TRUSTED_HOSTS', '').split(',') if h.strip()]
+if _trusted_hosts:
+    app.config['TRUSTED_HOSTS'] = _trusted_hosts
 
 
 def generate_csrf_token():
@@ -91,6 +102,11 @@ def set_security_headers(response):
     response.headers.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
     response.headers.setdefault('Permissions-Policy', 'geolocation=(), microphone=(), camera=()')
     response.headers.setdefault('Content-Security-Policy', SECURITY_CSP)
+    response.headers.setdefault('Cross-Origin-Opener-Policy', 'same-origin')
+    response.headers.setdefault('Cross-Origin-Resource-Policy', 'same-origin')
+    response.headers.setdefault('X-Permitted-Cross-Domain-Policies', 'none')
+    if app.config.get('SESSION_COOKIE_SECURE'):
+        response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
     if response.mimetype == 'text/html':
         response.headers.setdefault('Cache-Control', 'no-store')
     return response
@@ -104,6 +120,12 @@ REGISTER_MAX_ATTEMPTS_PER_IP = 50
 REGISTER_WINDOW_SECONDS = 3600
 EVALUATE_MAX_ATTEMPTS_PER_USER = 20
 EVALUATE_WINDOW_SECONDS = 300
+RESEND_MAX_ATTEMPTS_PER_IP = 10
+RESEND_MAX_ATTEMPTS_PER_EMAIL = 3
+RESEND_WINDOW_SECONDS = 900
+VERIFY_MAX_ATTEMPTS_PER_IP = 30
+VERIFY_WINDOW_SECONDS = 300
+EMAIL_VERIFICATION_TOKEN_TTL_HOURS = int(os.environ.get('EMAIL_VERIFICATION_TTL_HOURS', '24'))
 
 _RATE_LIMIT_LOCK = threading.Lock()
 _RATE_LIMIT_BUCKETS = {}
@@ -224,9 +246,48 @@ def init_database():
             email TEXT UNIQUE NOT NULL,
             password_hash TEXT NOT NULL,
             created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            last_login TIMESTAMP
+            last_login TIMESTAMP,
+            email_verified INTEGER NOT NULL DEFAULT 0,
+            verification_token_hash TEXT,
+            verification_token_expires TIMESTAMP,
+            email_verified_at TIMESTAMP
         )
     ''')
+
+    # Migrate databases created before email verification existed. Existing
+    # accounts are grandfathered as verified so they are not locked out.
+    user_columns = {row[1] for row in conn.execute('PRAGMA table_info(users)').fetchall()}
+    added_email_verified = False
+    if 'email_verified' not in user_columns:
+        conn.execute('ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 0')
+        added_email_verified = True
+    if 'verification_token_hash' not in user_columns:
+        conn.execute('ALTER TABLE users ADD COLUMN verification_token_hash TEXT')
+    if 'verification_token_expires' not in user_columns:
+        conn.execute('ALTER TABLE users ADD COLUMN verification_token_expires TIMESTAMP')
+    if 'email_verified_at' not in user_columns:
+        conn.execute('ALTER TABLE users ADD COLUMN email_verified_at TIMESTAMP')
+    if added_email_verified:
+        conn.execute('UPDATE users SET email_verified = 1, email_verified_at = CURRENT_TIMESTAMP')
+    conn.execute(
+        'CREATE INDEX IF NOT EXISTS idx_users_verification_token '
+        'ON users(verification_token_hash)'
+    )
+    # Enforce case-insensitive uniqueness for new registrations. If a legacy
+    # database already contains case-only duplicates, log and continue.
+    for index_name, column in (
+        ('idx_users_email_lower', 'email'),
+        ('idx_users_username_lower', 'username'),
+    ):
+        try:
+            conn.execute(
+                f'CREATE UNIQUE INDEX IF NOT EXISTS {index_name} ON users(LOWER({column}))'
+            )
+        except sqlite3.IntegrityError:
+            app.logger.warning(
+                'Could not create case-insensitive unique index on users.%s; duplicate values exist.',
+                column,
+            )
     
     # Ideas table
     conn.execute('''
@@ -608,7 +669,7 @@ def login_required(f):
 
 
 def get_current_user():
-    """Get current user from session."""
+    """Get current user from session (only verified accounts)."""
     if 'user_id' not in session:
         return None
     
@@ -617,23 +678,175 @@ def get_current_user():
         'SELECT * FROM users WHERE id = ?', (session['user_id'],)
     ).fetchone()
     conn.close()
+    if not user or not user['email_verified']:
+        return None
     return user
 
 
+# Email verification helpers
+EMAIL_RE = re.compile(
+    r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@"
+    r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+"
+)
+TOKEN_RE = re.compile(r'^[A-Za-z0-9_-]{20,128}$')
+
+
+def normalize_email(email):
+    """Normalize an email address for storage and comparison."""
+    return (email or '').strip().lower()
+
+
+def is_valid_email(email):
+    """Return True when email looks like a deliverable ASCII address."""
+    email = normalize_email(email)
+    if not email or len(email) > 254:
+        return False
+    local = email.split('@', 1)[0]
+    if len(local) > 64 or '..' in email:
+        return False
+    if local.startswith('.') or local.endswith('.'):
+        return False
+    return EMAIL_RE.fullmatch(email) is not None
+
+
+def hash_email_verification_token(token):
+    """Hash a verification token before it is stored in the database."""
+    return hashlib.sha256(token.encode('utf-8')).hexdigest()
+
+
+def _utc_timestamp(value):
+    return value.strftime('%Y-%m-%d %H:%M:%S')
+
+
+def issue_email_verification_token(user_id):
+    """Create, store (hashed), and return a fresh single-use token."""
+    token = secrets.token_urlsafe(32)
+    token_hash = hash_email_verification_token(token)
+    expires_at = _utc_timestamp(
+        datetime.now(timezone.utc) + timedelta(hours=EMAIL_VERIFICATION_TOKEN_TTL_HOURS)
+    )
+    conn = get_db_connection()
+    conn.execute(
+        'UPDATE users SET verification_token_hash = ?, verification_token_expires = ? WHERE id = ?',
+        (token_hash, expires_at, user_id)
+    )
+    conn.commit()
+    conn.close()
+    return token
+
+
+def verify_email_with_token(token):
+    """Consume a valid, unexpired, single-use token. Return user id or None."""
+    if not isinstance(token, str) or not TOKEN_RE.fullmatch(token):
+        return None
+    token_hash = hash_email_verification_token(token)
+    now = _utc_timestamp(datetime.now(timezone.utc))
+    conn = get_db_connection()
+    row = conn.execute(
+        'SELECT id FROM users WHERE verification_token_hash = ? '
+        'AND verification_token_expires > ? AND email_verified = 0',
+        (token_hash, now)
+    ).fetchone()
+    if not row:
+        conn.close()
+        return None
+    cursor = conn.execute(
+        'UPDATE users SET email_verified = 1, email_verified_at = CURRENT_TIMESTAMP, '
+        'verification_token_hash = NULL, verification_token_expires = NULL '
+        'WHERE id = ? AND verification_token_hash = ? AND email_verified = 0',
+        (row['id'], token_hash)
+    )
+    conn.commit()
+    conn.close()
+    if cursor.rowcount != 1:
+        return None
+    return row['id']
+
+
+def _verification_base_url():
+    """Return the configured public base URL, never an untrusted Host header."""
+    base = os.environ.get('APP_BASE_URL', 'http://localhost:5000').strip().rstrip('/')
+    if not (base.startswith('http://') or base.startswith('https://')):
+        app.logger.error('APP_BASE_URL is invalid; falling back to http://localhost:5000')
+        base = 'http://localhost:5000'
+    return base
+
+
+def send_verification_email(email, token):
+    """Send the verification email. Returns True only if SMTP accepted it."""
+    link = f'{_verification_base_url()}/verify-email/{token}'
+    server = os.environ.get('MAIL_SERVER', '').strip()
+    if not server:
+        if os.environ.get('FLASK_DEBUG', '0').lower() in ('1', 'true', 'yes'):
+            app.logger.warning('MAIL_SERVER not set; verification link (debug only): %s', link)
+        else:
+            app.logger.error('MAIL_SERVER is not configured; verification email was not sent.')
+        return False
+
+    try:
+        port = int(os.environ.get('MAIL_PORT', '587'))
+    except ValueError:
+        app.logger.error('MAIL_PORT is invalid; verification email was not sent.')
+        return False
+    username = os.environ.get('MAIL_USERNAME', '')
+    password = os.environ.get('MAIL_PASSWORD', '')
+    sender = os.environ.get('MAIL_SENDER', '') or username or 'no-reply@ideaforge.local'
+    use_ssl = os.environ.get('MAIL_USE_SSL', '0').lower() in ('1', 'true', 'yes')
+    use_tls = os.environ.get('MAIL_USE_TLS', '1').lower() in ('1', 'true', 'yes')
+
+    message = EmailMessage()
+    message['Subject'] = 'Verify your IdeaForge account'
+    message['From'] = sender
+    message['To'] = email
+    message.set_content(
+        'Welcome to IdeaForge!\n\n'
+        'Please verify your email address by opening this link:\n'
+        f'{link}\n\n'
+        f'This link expires in {EMAIL_VERIFICATION_TOKEN_TTL_HOURS} hours and can be used once.\n'
+        'If you did not create this account, you can ignore this email.\n'
+    )
+
+    try:
+        context = ssl.create_default_context()
+        if use_ssl:
+            with smtplib.SMTP_SSL(server, port, timeout=15, context=context) as smtp:
+                if username:
+                    smtp.login(username, password)
+                smtp.send_message(message)
+        else:
+            with smtplib.SMTP(server, port, timeout=15) as smtp:
+                smtp.ehlo()
+                if use_tls:
+                    smtp.starttls(context=context)
+                    smtp.ehlo()
+                if username:
+                    smtp.login(username, password)
+                smtp.send_message(message)
+        return True
+    except (smtplib.SMTPException, OSError) as exc:
+        app.logger.error('Failed to send verification email: %s', exc)
+        return False
+
+
 # Database Operations
-def create_user(username, email, password):
-    """Create a new user."""
+def create_user(username, email, password, email_verified=False):
+    """Create a new user. New registrations default to unverified."""
     conn = get_db_connection()
     try:
+        email = normalize_email(email)
         password_hash = generate_password_hash(password)
+        verified = 1 if email_verified else 0
+        verified_at = _utc_timestamp(datetime.now(timezone.utc)) if verified else None
         cursor = conn.execute(
-            'INSERT INTO users (username, email, password_hash) VALUES (?, ?, ?)',
-            (username, email, password_hash)
+            'INSERT INTO users (username, email, password_hash, email_verified, email_verified_at) '
+            'VALUES (?, ?, ?, ?, ?)',
+            (username, email, password_hash, verified, verified_at)
         )
         user_id = cursor.lastrowid
         conn.commit()
         return user_id
-    except sqlite3.IntegrityError as e:
+    except sqlite3.IntegrityError:
         return None
     finally:
         conn.close()
@@ -651,11 +864,12 @@ def _get_dummy_password_hash():
 
 
 def authenticate_user(username, password):
-    """Authenticate a user."""
+    """Verify credentials. Verification status is checked by the login route."""
     conn = get_db_connection()
+    identity = (username or '').strip()
     user = conn.execute(
-        'SELECT * FROM users WHERE username = ? OR email = ?',
-        (username, username)
+        'SELECT * FROM users WHERE username = ? OR LOWER(email) = ?',
+        (identity, identity.lower())
     ).fetchone()
     
     # Always run the password hash comparison so missing accounts do not
@@ -995,14 +1209,14 @@ Respond ONLY with the JSON object, no additional text or markdown."""
 @app.route('/')
 def index():
     """Home page - redirects based on login status."""
-    if 'user_id' in session:
+    if 'user_id' in session and get_current_user() is not None:
         return redirect(url_for('dashboard'))
     return render_template('index.html')
 
 
 @app.route('/register', methods=['GET', 'POST'])
 def register():
-    """User registration."""
+    """User registration (creates an unverified account and emails a link)."""
     if request.method == 'POST':
         client_ip = request.remote_addr or 'unknown'
         register_key = f'register:{client_ip}'
@@ -1011,7 +1225,7 @@ def register():
             return render_template('register.html'), 429
 
         username = request.form.get('username', '').strip()
-        email = request.form.get('email', '').strip()
+        email = normalize_email(request.form.get('email', ''))
         password = request.form.get('password', '')
         confirm_password = request.form.get('confirm_password', '')
         
@@ -1022,27 +1236,28 @@ def register():
             flash('Username must be between 3 and 30 characters long.', 'error')
         elif not re.fullmatch(r'[A-Za-z0-9_.-]+', username):
             flash('Username may only contain letters, numbers, dots, hyphens, and underscores.', 'error')
-        elif not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email) or len(email) > 254:
+        elif not is_valid_email(email):
             flash('Please enter a valid email address.', 'error')
         elif password != confirm_password:
             flash('Passwords do not match.', 'error')
-        elif len(password) < 8:
-            flash('Password must be at least 8 characters long.', 'error')
+        elif len(password) < 10:
+            flash('Password must be at least 10 characters long.', 'error')
         elif len(password) > 128:
             flash('Password must be at most 128 characters long.', 'error')
+        elif not re.search(r'[A-Za-z]', password) or not re.search(r'\d', password):
+            flash('Password must include at least one letter and one number.', 'error')
         else:
             _record_rate_limit_event(register_key, REGISTER_WINDOW_SECONDS)
-            user_id = create_user(username, email, password)
+            user_id = create_user(username, email, password, email_verified=False)
             if user_id:
-                # Rotate the session on registration to avoid session fixation
-                # and reuse of a pre-login CSRF token.
-                session.clear()
-                session['user_id'] = user_id
-                session['username'] = username
-                flash('Registration successful! Welcome!', 'success')
-                return redirect(url_for('dashboard'))
-            else:
-                flash('Username or email already exists.', 'error')
+                token = issue_email_verification_token(user_id)
+                if not send_verification_email(email, token):
+                    app.logger.error('Verification email could not be sent for user id %s', user_id)
+            # Do not reveal whether the username/email already exists. The
+            # response is identical for new and duplicate registrations.
+            session.clear()
+            flash('If the details are valid, check your email for a verification link.', 'info')
+            return redirect(url_for('verify_email_pending'))
     
     return render_template('register.html')
 
@@ -1072,9 +1287,13 @@ def login():
             user = authenticate_user(username, password)
             if user:
                 _clear_rate_limit(account_key)
+                if not user['email_verified']:
+                    flash('Please verify your email address before logging in. Check your inbox or request a new link.', 'warning')
+                    return render_template('login.html')
                 # Rotate the session on authentication state change to prevent
                 # session fixation and reuse of a pre-login CSRF token.
                 session.clear()
+                session.permanent = True
                 session['user_id'] = user['id']
                 session['username'] = user['username']
                 flash(f'Welcome back, {user["username"]}!', 'success')
@@ -1085,6 +1304,58 @@ def login():
                 flash('Invalid username or password.', 'error')
     
     return render_template('login.html')
+
+
+@app.route('/verify-email')
+def verify_email_pending():
+    """Tell the user to check their email for the verification link."""
+    return render_template('verify_email_sent.html')
+
+
+@app.route('/verify-email/<token>')
+def verify_email(token):
+    """Consume an email verification token."""
+    client_ip = request.remote_addr or 'unknown'
+    verify_key = f'verify:ip:{client_ip}'
+    if _is_rate_limited(verify_key, VERIFY_MAX_ATTEMPTS_PER_IP, VERIFY_WINDOW_SECONDS):
+        flash('Too many verification attempts. Please try again later.', 'error')
+        return redirect(url_for('login'))
+    _record_rate_limit_event(verify_key, VERIFY_WINDOW_SECONDS)
+
+    if verify_email_with_token(token):
+        flash('Your email address has been verified. You can now log in.', 'success')
+    else:
+        flash('This verification link is invalid, expired, or has already been used.', 'error')
+    return redirect(url_for('login'))
+
+
+@app.route('/verify-email/resend', methods=['POST'])
+def resend_verification():
+    """Re-send a verification link without revealing whether an account exists."""
+    email = normalize_email(request.form.get('email', ''))
+    client_ip = request.remote_addr or 'unknown'
+    ip_key = f'resend:ip:{client_ip}'
+    email_key = f'resend:email:{email}'
+    if (_is_rate_limited(ip_key, RESEND_MAX_ATTEMPTS_PER_IP, RESEND_WINDOW_SECONDS)
+            or _is_rate_limited(email_key, RESEND_MAX_ATTEMPTS_PER_EMAIL, RESEND_WINDOW_SECONDS)):
+        flash('Too many verification email requests. Please try again later.', 'error')
+        return render_template('verify_email_sent.html'), 429
+    _record_rate_limit_event(ip_key, RESEND_WINDOW_SECONDS)
+    _record_rate_limit_event(email_key, RESEND_WINDOW_SECONDS)
+
+    if is_valid_email(email):
+        conn = get_db_connection()
+        user = conn.execute(
+            'SELECT id FROM users WHERE LOWER(email) = ? AND email_verified = 0',
+            (email,)
+        ).fetchone()
+        conn.close()
+        if user:
+            token = issue_email_verification_token(user['id'])
+            send_verification_email(email, token)
+
+    flash('If that email is registered and unverified, a new verification link has been sent.', 'info')
+    return redirect(url_for('verify_email_pending'))
 
 
 @app.route('/logout', methods=['POST'])

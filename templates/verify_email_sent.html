@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}Verify Your Email - IDEAFORGE AI{% endblock %}
+
+{% block content %}
+<div class="row justify-content-center" style="min-height: 70vh; align-items: center;">
+    <div class="col-md-7 col-lg-6">
+        <div class="card">
+            <div class="card-body" style="padding: 2.5rem;">
+                <div class="text-center mb-4">
+                    <div style="font-size: 3rem; margin-bottom: 1rem; color: var(--primary-purple);">
+                        <i class="fas fa-envelope-circle-check"></i>
+                    </div>
+                    <h1 style="font-size: 1.75rem; margin-bottom: 0.75rem;">Check Your Email</h1>
+                    <p style="color: var(--text-secondary); margin-bottom: 0;">
+                        We sent a verification link to the email address you provided.
+                        Open that link to activate your account, then sign in.
+                    </p>
+                </div>
+
+                <div class="alert alert-info" role="note" style="margin-bottom: 1.5rem;">
+                    <i class="fas fa-circle-info"></i>
+                    <span>
+                        The link expires in 24 hours and can be used once. Check your spam
+                        folder if you do not see the message. Only verified accounts can log in.
+                    </span>
+                </div>
+
+                <form method="POST" action="{{ url_for('resend_verification') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <label for="email" class="form-label">Need a new link? Enter your email</label>
+                    <div class="clay-input-group" style="margin-bottom: 1rem;">
+                        <i class="fas fa-envelope input-icon"></i>
+                        <input type="email"
+                               class="form-control"
+                               id="email"
+                               name="email"
+                               maxlength="254"
+                               placeholder="your@email.com"
+                               required>
+                    </div>
+                    <button type="submit" class="btn btn-primary w-100">
+                        <i class="fas fa-paper-plane me-2"></i>Resend Verification Email
+                    </button>
+                </form>
+
+                <div style="text-align: center; margin-top: 1.5rem; padding-top: 1.5rem; border-top: 1px solid var(--border-color);">
+                    <p style="color: var(--text-secondary); margin: 0;">
+                        Already verified?
+                        <a href="{{ url_for('login') }}" style="color: var(--primary-purple); font-weight: 600; text-decoration: none;">
+                            Sign in
+                        </a>
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

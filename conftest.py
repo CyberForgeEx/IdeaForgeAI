@@ -38,7 +38,27 @@ def get_csrf_token(client, path='/login'):
     return match.group(1)
 
 
-def register(client, username='testuser', email='test@example.com', password='password123'):
+def _user_row(username):
+    conn = appmod.get_db_connection()
+    row = conn.execute(
+        'SELECT id, email, email_verified FROM users WHERE username = ?',
+        (username,),
+    ).fetchone()
+    conn.close()
+    return row
+
+
+def verify_registration(client, username):
+    """Issue a token for the user and visit the verification URL."""
+    row = _user_row(username)
+    assert row is not None
+    token = appmod.issue_email_verification_token(row['id'])
+    res = client.get(f'/verify-email/{token}')
+    assert res.status_code == 302
+    return res
+
+
+def register(client, username='testuser', email='test@example.com', password='password123', verify=True):
     token = get_csrf_token(client, '/register')
     res = client.post(
         '/register',
@@ -50,6 +70,11 @@ def register(client, username='testuser', email='test@example.com', password='pa
             'confirm_password': password,
         },
     )
+    if verify and res.status_code == 302 and '/verify-email' in res.headers.get('Location', ''):
+        row = _user_row(username)
+        if row and row['email'] == email.lower() and not row['email_verified']:
+            verify_registration(client, username)
+            res = login(client, username, password)
     return res
 
 
