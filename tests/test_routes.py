@@ -8,6 +8,7 @@ from conftest import (
     authed_client,
     get_csrf_token,
     login,
+    logout,
     register,
 )
 
@@ -52,7 +53,7 @@ def test_register_invalid_payloads(client, payload, expected_text):
 
 def test_register_duplicate_username(client):
     register(client, username='dupe', email='dupe@example.com')
-    client.get('/logout')
+    logout(client)
     res = register(client, username='dupe', email='dupe2@example.com')
     assert res.status_code == 200
     assert 'Username or email already exists' in res.get_data(as_text=True)
@@ -60,7 +61,7 @@ def test_register_duplicate_username(client):
 
 def test_login_success_and_failure(client):
     register(client, username='loginuser', email='login@example.com')
-    client.get('/logout')
+    logout(client)
     bad = login(client, username='loginuser', password='wrongpass')
     assert bad.status_code == 200
     assert 'Invalid username or password' in bad.get_data(as_text=True)
@@ -71,7 +72,7 @@ def test_login_success_and_failure(client):
 
 def test_logout_clears_session(client):
     authed_client(client)
-    res = client.get('/logout')
+    res = logout(client)
     assert res.status_code == 302
     assert client.get('/dashboard').status_code == 302
 

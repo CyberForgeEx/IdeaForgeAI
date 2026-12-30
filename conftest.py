@@ -21,6 +21,7 @@ def db_path(tmp_path):
 def app(db_path):
     appmod.app.config.update(TESTING=True)
     appmod.GROQ_API_KEY = None
+    appmod.reset_rate_limits()
     yield appmod.app
 
 
@@ -39,7 +40,7 @@ def get_csrf_token(client, path='/login'):
 
 def register(client, username='testuser', email='test@example.com', password='password123'):
     token = get_csrf_token(client, '/register')
-    return client.post(
+    res = client.post(
         '/register',
         data={
             'csrf_token': token,
@@ -49,6 +50,7 @@ def register(client, username='testuser', email='test@example.com', password='pa
             'confirm_password': password,
         },
     )
+    return res
 
 
 def login(client, username='testuser', password='password123'):
@@ -57,6 +59,11 @@ def login(client, username='testuser', password='password123'):
         '/login',
         data={'csrf_token': token, 'username': username, 'password': password},
     )
+
+
+def logout(client):
+    token = get_csrf_token(client, '/dashboard')
+    return client.post('/logout', data={'csrf_token': token})
 
 
 def authed_client(client):

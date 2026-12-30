@@ -735,10 +735,13 @@
                     </a>
                 </li>
                 <li class="sidebar-menu-item">
-                    <a href="{{ url_for('logout') }}" class="sidebar-menu-link">
-                        <i class="bi bi-box-arrow-right"></i>
-                        <span class="sidebar-menu-text">Logout</span>
-                    </a>
+                    <form action="{{ url_for('logout') }}" method="POST" style="margin: 0;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="sidebar-menu-link" style="width: 100%; background: transparent; border: 0; font: inherit; text-align: left; cursor: pointer;">
+                            <i class="bi bi-box-arrow-right"></i>
+                            <span class="sidebar-menu-text">Logout</span>
+                        </button>
+                    </form>
                 </li>
                 {% else %}
                 <li class="sidebar-menu-item">
