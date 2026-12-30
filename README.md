@@ -138,12 +138,16 @@ Email verification needs one provider. Pick a free HTTPS API provider — these 
 on PythonAnywhere free accounts, where outbound SMTP to non-Gmail hosts is blocked:
 
 - **Brevo** (free tier, recommended): create an account at brevo.com, verify a
-  sender address, generate an API key, then add:
+  sender address under **Senders, Domains & Dedicated IPs → Senders**, then under
+  **SMTP & API → API Keys** generate an API v3 key (starts with `xkeysib-`).
+  Add to `.env`:
   ```dotenv
   BREVO_API_KEY=xkeysib-...
   MAIL_FROM=your-verified-sender@example.com
   MAIL_FROM_NAME=IdeaForge AI
   ```
+  The Brevo **SMTP key** (`xsmtpsib-...`) and SMTP login are not accepted by the
+  API v3 endpoint, and PythonAnywhere free accounts block outbound SMTP anyway.
 - **Resend**: `RESEND_API_KEY=re_...` + `MAIL_FROM=...`
 - **Mailjet**: `MAILJET_API_KEY=...`, `MAILJET_API_SECRET=...` + `MAIL_FROM=...`
 - **Mailgun**: `MAILGUN_API_KEY=...`, `MAILGUN_DOMAIN=...` + `MAIL_FROM=...`
