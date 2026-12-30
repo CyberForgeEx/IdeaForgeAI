@@ -231,14 +231,89 @@ def test_verification_email_uses_tls_and_configured_base_url(monkeypatch):
     assert captured['port'] == 587
     assert captured['starttls'] is True
     assert captured['login'] == ('mailer@example.test', 'smtp-password')
-    body = captured['message'].get_content()
+    body = captured['message'].get_body(preferencelist=('plain',)).get_content()
     assert f'https://ideaforge.example.test/verify-email/{token}' in body
 
 
 def test_send_verification_email_requires_smtp_config(monkeypatch):
-    monkeypatch.delenv('MAIL_SERVER', raising=False)
+    for key in (
+        'MAIL_SERVER', 'RESEND_API_KEY', 'BREVO_API_KEY', 'MAILJET_API_KEY',
+        'MAILJET_API_SECRET', 'MAILGUN_API_KEY', 'MAILGUN_DOMAIN',
+        'SENDGRID_API_KEY', 'ELASTICEMAIL_API_KEY', 'MAILTRAP_API_TOKEN',
+        'POSTMARK_SERVER_TOKEN', 'MAIL_PROVIDER',
+    ):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setenv('FLASK_DEBUG', '0')
     assert appmod.send_verification_email('user@example.test', 'T' * 43) is False
+
+
+def test_resend_provider_posts_html_and_text(monkeypatch):
+    monkeypatch.delenv('MAIL_SERVER', raising=False)
+    monkeypatch.setenv('RESEND_API_KEY', 're_test_key')
+    monkeypatch.setenv('MAIL_FROM', 'no-reply@example.test')
+    monkeypatch.setenv('APP_BASE_URL', 'https://ideaforge.example.test')
+    captured = {}
+
+    class FakeResponse:
+        status_code = 200
+        text = '{"id": "email_123"}'
+
+    def fake_post(url, headers=None, json=None, auth=None, timeout=None):
+        captured.update(url=url, headers=headers, json=json, auth=auth, timeout=timeout)
+        return FakeResponse()
+
+    monkeypatch.setattr(appmod.requests, 'post', fake_post)
+    token = 'R' * 43
+    assert appmod.send_verification_email('user@example.test', token) is True
+    assert captured['url'] == 'https://api.resend.com/emails'
+    assert captured['headers']['Authorization'] == 'Bearer re_test_key'
+    assert captured['json']['to'] == ['user@example.test']
+    assert f'https://ideaforge.example.test/verify-email/{token}' in captured['json']['text']
+    assert 'Verify my email' in captured['json']['html']
+
+
+def test_brevo_provider_uses_api_key_header(monkeypatch):
+    monkeypatch.delenv('MAIL_SERVER', raising=False)
+    monkeypatch.delenv('RESEND_API_KEY', raising=False)
+    monkeypatch.setenv('BREVO_API_KEY', 'xkeysib-test')
+    monkeypatch.setenv('MAIL_FROM', 'no-reply@example.test')
+    captured = {}
+
+    class FakeResponse:
+        status_code = 201
+        text = '{"messageId": "abc"}'
+
+    def fake_post(url, headers=None, json=None, auth=None, timeout=None):
+        captured.update(url=url, headers=headers, json=json)
+        return FakeResponse()
+
+    monkeypatch.setattr(appmod.requests, 'post', fake_post)
+    assert appmod.send_verification_email('user@example.test', 'B' * 43) is True
+    assert captured['url'] == 'https://api.brevo.com/v3/smtp/email'
+    assert captured['headers']['api-key'] == 'xkeysib-test'
+    assert captured['json']['to'] == [{'email': 'user@example.test'}]
+    assert captured['json']['sender']['email'] == 'no-reply@example.test'
+
+
+def test_verify_page_warns_when_mail_not_configured(client, monkeypatch):
+    for key in (
+        'MAIL_SERVER', 'RESEND_API_KEY', 'BREVO_API_KEY', 'MAILJET_API_KEY',
+        'MAILJET_API_SECRET', 'MAILGUN_API_KEY', 'MAILGUN_DOMAIN',
+        'SENDGRID_API_KEY', 'ELASTICEMAIL_API_KEY', 'MAILTRAP_API_TOKEN',
+        'POSTMARK_SERVER_TOKEN', 'MAIL_PROVIDER',
+    ):
+        monkeypatch.delenv(key, raising=False)
+    res = client.get('/verify-email')
+    assert res.status_code == 200
+    assert 'Email delivery is not configured' in res.get_data(as_text=True)
+
+
+def test_verify_page_hides_warning_when_mail_configured(client, monkeypatch):
+    monkeypatch.setenv('BREVO_API_KEY', 'xkeysib-test')
+    monkeypatch.setenv('MAIL_FROM', 'no-reply@example.test')
+    res = client.get('/verify-email')
+    assert res.status_code == 200
+    assert 'Email delivery is not configured' not in res.get_data(as_text=True)
 
 
 def test_login_session_is_permanent(client):

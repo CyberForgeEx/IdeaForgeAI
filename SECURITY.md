@@ -18,7 +18,7 @@ Method: manual source review plus runtime probes against the Flask test client
 Groq API calls were used.
 
 Baseline test suite before changes: **77 passed**.
-After fixes (security review + email verification): **104 passed** (see [Verification](#verification)).
+After fixes (security review + email verification): **108 passed** (see [Verification](#verification)).
 
 ## Summary of Findings
 
@@ -382,9 +382,12 @@ spam/abuse with unverified identities.
 **Automated checks:** `tests/test_email_verification.py` (registration, login block,
 hashed/single-use/expired token, resend, SMTP TLS, migration).
 
-**Residual risk:** email delivery requires correct SMTP settings. If `MAIL_SERVER` is
-unset, registration still creates the account but no email is sent (logged server-side);
-configure SMTP to complete the flow. In-memory rate limits are per-process.
+**Residual risk:** email delivery requires a configured provider. The mailer supports
+HTTPS API providers (Brevo, Resend, Mailjet, Mailgun, SendGrid, Elastic Email,
+Mailtrap, Postmark) which work on PythonAnywhere free accounts, plus traditional
+SMTP. If none is configured, registration still creates the account but no email is
+sent (logged server-side, and the verification page shows a warning); configure a
+provider to complete the flow. In-memory rate limits are per-process.
 
 ---
 
@@ -456,7 +459,7 @@ python -m pytest -q
 ```
 Expected on this branch:
 ```
-104 passed
+108 passed
 ```
 
 Targeted security and verification tests:

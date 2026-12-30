@@ -3,8 +3,10 @@ from werkzeug.security import generate_password_hash, check_password_hash
 from functools import wraps
 from collections import deque
 from email.message import EmailMessage
+from html import escape as html_escape
 import hashlib
 import hmac
+import click
 import requests
 import json
 import secrets
@@ -774,16 +776,216 @@ def _verification_base_url():
 
 
 def send_verification_email(email, token):
-    """Send the verification email. Returns True only if SMTP accepted it."""
+    """Send the verification email through the configured provider.
+
+    Supported providers (auto-detected unless MAIL_PROVIDER is set):
+    Resend, Brevo, Mailjet, Mailgun, SendGrid, Elastic Email, Mailtrap,
+    Postmark (all over HTTPS, which works on PythonAnywhere free accounts),
+    and SMTP via MAIL_SERVER. Returns True only when the provider accepted it.
+    """
     link = f'{_verification_base_url()}/verify-email/{token}'
-    server = os.environ.get('MAIL_SERVER', '').strip()
-    if not server:
+    provider = detect_mail_provider()
+    if not provider:
         if os.environ.get('FLASK_DEBUG', '0').lower() in ('1', 'true', 'yes'):
-            app.logger.warning('MAIL_SERVER not set; verification link (debug only): %s', link)
+            app.logger.warning('No mail provider configured; verification link (debug only): %s', link)
         else:
-            app.logger.error('MAIL_SERVER is not configured; verification email was not sent.')
+            app.logger.error(
+                'No mail provider configured. Set BREVO_API_KEY, RESEND_API_KEY, '
+                'MAILJET_API_KEY/MAILJET_API_SECRET, MAILGUN_API_KEY/MAILGUN_DOMAIN, '
+                'SENDGRID_API_KEY, ELASTICEMAIL_API_KEY, MAILTRAP_API_TOKEN, '
+                'POSTMARK_SERVER_TOKEN, or MAIL_SERVER.'
+            )
         return False
 
+    subject, text, html = build_verification_email(link)
+    sender = mail_sender()
+    sender_name = mail_from_name()
+
+    if provider == 'smtp':
+        return _send_via_smtp(provider, email, subject, text, html, sender, sender_name)
+
+    if not sender:
+        app.logger.error('MAIL_FROM/MAIL_SENDER is required for the %s mail provider.', provider)
+        return False
+
+    if provider == 'resend':
+        return _mail_post(
+            provider,
+            'https://api.resend.com/emails',
+            {'Authorization': f"Bearer {os.environ.get('RESEND_API_KEY', '').strip()}"},
+            {
+                'from': f'{sender_name} <{sender}>',
+                'to': [email],
+                'subject': subject,
+                'text': text,
+                'html': html,
+            },
+        )
+
+    if provider == 'brevo':
+        return _mail_post(
+            provider,
+            'https://api.brevo.com/v3/smtp/email',
+            {
+                'api-key': os.environ.get('BREVO_API_KEY', '').strip(),
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+            },
+            {
+                'sender': {'email': sender, 'name': sender_name},
+                'to': [{'email': email}],
+                'subject': subject,
+                'textContent': text,
+                'htmlContent': html,
+            },
+        )
+
+    if provider == 'mailjet':
+        return _mail_post(
+            provider,
+            'https://api.mailjet.com/v3.1/send',
+            {'Content-Type': 'application/json'},
+            {
+                'Messages': [{
+                    'From': {'Email': sender, 'Name': sender_name},
+                    'To': [{'Email': email}],
+                    'Subject': subject,
+                    'TextPart': text,
+                    'HTMLPart': html,
+                }]
+            },
+            auth=(os.environ.get('MAILJET_API_KEY', '').strip(),
+                  os.environ.get('MAILJET_API_SECRET', '').strip()),
+        )
+
+    if provider == 'mailgun':
+        domain = os.environ.get('MAILGUN_DOMAIN', '').strip()
+        if not domain:
+            app.logger.error('MAILGUN_DOMAIN is required for the mailgun provider.')
+            return False
+        return _mail_post(
+            provider,
+            f'https://api.mailgun.net/v3/{domain}/messages',
+            {},
+            {
+                'from': f'{sender_name} <{sender}>',
+                'to': email,
+                'subject': subject,
+                'text': text,
+                'html': html,
+            },
+            auth=('api', os.environ.get('MAILGUN_API_KEY', '').strip()),
+        )
+
+    if provider == 'sendgrid':
+        return _mail_post(
+            provider,
+            'https://api.sendgrid.com/v3/mail/send',
+            {'Authorization': f"Bearer {os.environ.get('SENDGRID_API_KEY', '').strip()}"},
+            {
+                'personalizations': [{'to': [{'email': email}]}],
+                'from': {'email': sender, 'name': sender_name},
+                'subject': subject,
+                'content': [
+                    {'type': 'text/plain', 'value': text},
+                    {'type': 'text/html', 'value': html},
+                ],
+            },
+        )
+
+    if provider == 'elasticemail':
+        return _mail_post(
+            provider,
+            'https://api.elasticemail.com/v4/emails',
+            {'X-ElasticEmail-ApiKey': os.environ.get('ELASTICEMAIL_API_KEY', '').strip()},
+            {
+                'Recipients': [{'Email': email}],
+                'Content': {
+                    'From': f'{sender_name} <{sender}>',
+                    'Subject': subject,
+                    'Body': [
+                        {'ContentType': 'HTML', 'Content': html},
+                        {'ContentType': 'PlainText', 'Content': text},
+                    ],
+                },
+            },
+        )
+
+    if provider == 'mailtrap':
+        return _mail_post(
+            provider,
+            'https://send.api.mailtrap.io/api/send',
+            {'Api-Token': os.environ.get('MAILTRAP_API_TOKEN', '').strip()},
+            {
+                'from': {'email': sender, 'name': sender_name},
+                'to': [{'email': email}],
+                'subject': subject,
+                'text': text,
+                'html': html,
+            },
+        )
+
+    if provider == 'postmark':
+        return _mail_post(
+            provider,
+            'https://api.postmarkapp.com/email',
+            {
+                'X-Postmark-Server-Token': os.environ.get('POSTMARK_SERVER_TOKEN', '').strip(),
+                'Accept': 'application/json',
+            },
+            {
+                'From': f'{sender_name} <{sender}>',
+                'To': email,
+                'Subject': subject,
+                'TextBody': text,
+                'HtmlBody': html,
+            },
+        )
+
+    app.logger.error('Unsupported MAIL_PROVIDER: %s', provider)
+    return False
+
+
+def build_verification_email(link):
+    """Return (subject, text, html) for the account verification email."""
+    subject = 'Verify your IdeaForge account'
+    text = (
+        'Welcome to IdeaForge!\n\n'
+        'Please verify your email address by opening this link:\n'
+        f'{link}\n\n'
+        f'This link expires in {EMAIL_VERIFICATION_TOKEN_TTL_HOURS} hours and can be used once.\n'
+        'If you did not create this account, you can ignore this email.\n'
+    )
+    safe_link = html_escape(link, quote=True)
+    html = f'''<!DOCTYPE html>
+<html lang="en">
+<body style="margin:0;padding:0;background:#07070d;font-family:Arial,Helvetica,sans-serif;color:#f5f3ff;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#07070d;padding:32px 12px;">
+    <tr><td align="center">
+      <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#121120;border:1px solid #2a2740;border-radius:18px;overflow:hidden;">
+        <tr><td style="padding:28px 30px 8px;">
+          <div style="display:inline-block;padding:8px 12px;border-radius:10px;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#fff;font-weight:bold;font-size:14px;">IdeaForge AI</div>
+          <h1 style="margin:22px 0 10px;font-size:26px;line-height:1.2;color:#ffffff;">Verify your email address</h1>
+          <p style="margin:0 0 20px;font-size:15px;line-height:1.65;color:#b8b3cc;">Welcome to IdeaForge! Confirm this address to activate your account and start evaluating software ideas.</p>
+          <a href="{safe_link}" style="display:inline-block;padding:13px 22px;border-radius:999px;background:linear-gradient(135deg,#7c3aed,#4f46e5);color:#ffffff;font-weight:bold;font-size:14px;text-decoration:none;">Verify my email</a>
+          <p style="margin:20px 0 0;font-size:12px;line-height:1.6;color:#7e7994;">Or copy this link into your browser:<br><a href="{safe_link}" style="color:#b39dff;word-break:break-all;">{safe_link}</a></p>
+        </td></tr>
+        <tr><td style="padding:18px 30px 28px;border-top:1px solid #2a2740;font-size:12px;line-height:1.6;color:#7e7994;">
+          This link expires in {EMAIL_VERIFICATION_TOKEN_TTL_HOURS} hours and can be used once. If you did not create this account, you can ignore this email.
+        </td></tr>
+      </table>
+    </td></tr>
+  </table>
+</body>
+</html>'''
+    return subject, text, html
+
+
+def _send_via_smtp(provider, email, subject, text, html, sender, sender_name):
+    server = os.environ.get('MAIL_SERVER', '').strip()
+    if not server:
+        app.logger.error('MAIL_SERVER is not configured; verification email was not sent.')
+        return False
     try:
         port = int(os.environ.get('MAIL_PORT', '587'))
     except ValueError:
@@ -791,31 +993,25 @@ def send_verification_email(email, token):
         return False
     username = os.environ.get('MAIL_USERNAME', '')
     password = os.environ.get('MAIL_PASSWORD', '')
-    sender = os.environ.get('MAIL_SENDER', '') or username or 'no-reply@ideaforge.local'
     use_ssl = os.environ.get('MAIL_USE_SSL', '0').lower() in ('1', 'true', 'yes')
     use_tls = os.environ.get('MAIL_USE_TLS', '1').lower() in ('1', 'true', 'yes')
 
     message = EmailMessage()
-    message['Subject'] = 'Verify your IdeaForge account'
-    message['From'] = sender
+    message['Subject'] = subject
+    message['From'] = f'{sender_name} <{sender}>' if '<' not in sender else sender
     message['To'] = email
-    message.set_content(
-        'Welcome to IdeaForge!\n\n'
-        'Please verify your email address by opening this link:\n'
-        f'{link}\n\n'
-        f'This link expires in {EMAIL_VERIFICATION_TOKEN_TTL_HOURS} hours and can be used once.\n'
-        'If you did not create this account, you can ignore this email.\n'
-    )
+    message.set_content(text)
+    message.add_alternative(html, subtype='html')
 
     try:
         context = ssl.create_default_context()
         if use_ssl:
-            with smtplib.SMTP_SSL(server, port, timeout=15, context=context) as smtp:
+            with smtplib.SMTP_SSL(server, port, timeout=MAIL_TIMEOUT_SECONDS, context=context) as smtp:
                 if username:
                     smtp.login(username, password)
                 smtp.send_message(message)
         else:
-            with smtplib.SMTP(server, port, timeout=15) as smtp:
+            with smtplib.SMTP(server, port, timeout=MAIL_TIMEOUT_SECONDS) as smtp:
                 smtp.ehlo()
                 if use_tls:
                     smtp.starttls(context=context)
@@ -825,8 +1021,90 @@ def send_verification_email(email, token):
                 smtp.send_message(message)
         return True
     except (smtplib.SMTPException, OSError) as exc:
-        app.logger.error('Failed to send verification email: %s', exc)
+        app.logger.error('Failed to send verification email via SMTP: %s', exc)
         return False
+
+
+def _mail_post(provider, url, headers, payload, auth=None):
+    try:
+        response = requests.post(
+            url,
+            headers=headers,
+            json=payload,
+            auth=auth,
+            timeout=MAIL_TIMEOUT_SECONDS,
+        )
+    except requests.exceptions.RequestException as exc:
+        app.logger.error('Verification email request failed via %s: %s', provider, exc)
+        return False
+    if 200 <= response.status_code < 300:
+        return True
+    app.logger.error(
+        'Verification email rejected by %s (HTTP %s): %s',
+        provider,
+        response.status_code,
+        (response.text or '')[:300],
+    )
+    return False
+
+
+MAIL_TIMEOUT_SECONDS = 15
+
+
+def detect_mail_provider():
+    """Return the configured mail provider name, or None."""
+    explicit = os.environ.get('MAIL_PROVIDER', '').strip().lower()
+    if explicit:
+        return explicit
+    if os.environ.get('RESEND_API_KEY', '').strip():
+        return 'resend'
+    if os.environ.get('BREVO_API_KEY', '').strip():
+        return 'brevo'
+    if (os.environ.get('MAILJET_API_KEY', '').strip()
+            and os.environ.get('MAILJET_API_SECRET', '').strip()):
+        return 'mailjet'
+    if (os.environ.get('MAILGUN_API_KEY', '').strip()
+            and os.environ.get('MAILGUN_DOMAIN', '').strip()):
+        return 'mailgun'
+    if os.environ.get('SENDGRID_API_KEY', '').strip():
+        return 'sendgrid'
+    if os.environ.get('ELASTICEMAIL_API_KEY', '').strip():
+        return 'elasticemail'
+    if os.environ.get('MAILTRAP_API_TOKEN', '').strip():
+        return 'mailtrap'
+    if os.environ.get('POSTMARK_SERVER_TOKEN', '').strip():
+        return 'postmark'
+    if os.environ.get('MAIL_SERVER', '').strip():
+        return 'smtp'
+    return None
+
+
+def mail_sender():
+    """Return the configured From address, if any."""
+    return (
+        os.environ.get('MAIL_FROM', '').strip()
+        or os.environ.get('MAIL_SENDER', '').strip()
+        or os.environ.get('MAIL_USERNAME', '').strip()
+    )
+
+
+def mail_from_name():
+    return os.environ.get('MAIL_FROM_NAME', '').strip() or 'IdeaForge AI'
+
+
+def mail_config_status():
+    """Summarize mail configuration without exposing secrets."""
+    provider = detect_mail_provider()
+    sender = mail_sender()
+    configured = bool(provider)
+    if provider and provider != 'smtp' and not sender:
+        configured = False
+    return {
+        'provider': provider,
+        'sender': sender,
+        'configured': configured,
+        'base_url': _verification_base_url(),
+    }
 
 
 # Database Operations
@@ -1249,13 +1527,17 @@ def register():
         else:
             _record_rate_limit_event(register_key, REGISTER_WINDOW_SECONDS)
             user_id = create_user(username, email, password, email_verified=False)
+            email_failed = False
             if user_id:
                 token = issue_email_verification_token(user_id)
                 if not send_verification_email(email, token):
                     app.logger.error('Verification email could not be sent for user id %s', user_id)
+                    email_failed = True
             # Do not reveal whether the username/email already exists. The
             # response is identical for new and duplicate registrations.
             session.clear()
+            if email_failed:
+                flash('We could not send the verification email right now. Please use Resend in a moment or contact support.', 'warning')
             flash('If the details are valid, check your email for a verification link.', 'info')
             return redirect(url_for('verify_email_pending'))
     
@@ -1309,7 +1591,7 @@ def login():
 @app.route('/verify-email')
 def verify_email_pending():
     """Tell the user to check their email for the verification link."""
-    return render_template('verify_email_sent.html')
+    return render_template('verify_email_sent.html', mail_configured=mail_config_status()['configured'])
 
 
 @app.route('/verify-email/<token>')
@@ -1339,7 +1621,7 @@ def resend_verification():
     if (_is_rate_limited(ip_key, RESEND_MAX_ATTEMPTS_PER_IP, RESEND_WINDOW_SECONDS)
             or _is_rate_limited(email_key, RESEND_MAX_ATTEMPTS_PER_EMAIL, RESEND_WINDOW_SECONDS)):
         flash('Too many verification email requests. Please try again later.', 'error')
-        return render_template('verify_email_sent.html'), 429
+        return render_template('verify_email_sent.html', mail_configured=mail_config_status()['configured']), 429
     _record_rate_limit_event(ip_key, RESEND_WINDOW_SECONDS)
     _record_rate_limit_event(email_key, RESEND_WINDOW_SECONDS)
 
@@ -1657,6 +1939,63 @@ def internal_error(error):
 def payload_too_large_error(error):
     """Handle oversized request bodies."""
     return render_template('413.html'), 413
+
+
+# Admin / deployment CLI helpers
+@app.cli.command('mail-status')
+def mail_status_command():
+    """Show which email provider is configured (without secrets)."""
+    status = mail_config_status()
+    click.echo(f"provider: {status['provider'] or 'not configured'}")
+    click.echo(f"sender: {status['sender'] or 'not set'}")
+    click.echo(f"base_url: {status['base_url']}")
+    click.echo(f"configured: {'yes' if status['configured'] else 'no'}")
+
+
+@app.cli.command('send-test-email')
+@click.argument('recipient')
+def send_test_email_command(recipient):
+    """Send a test verification email to check the mail setup."""
+    token = secrets.token_urlsafe(32)
+    if not send_verification_email(normalize_email(recipient), token):
+        raise click.ClickException('Email could not be sent. Check the application log for details.')
+    click.echo('Test verification email sent.')
+
+
+@app.cli.command('verify-link')
+@click.argument('email')
+def verify_link_command(email):
+    """Print a fresh verification URL for an unverified account (admin fallback)."""
+    address = normalize_email(email)
+    conn = get_db_connection()
+    row = conn.execute(
+        'SELECT id FROM users WHERE LOWER(email) = ? AND email_verified = 0',
+        (address,),
+    ).fetchone()
+    conn.close()
+    if not row:
+        raise click.ClickException('No unverified account found for that email.')
+    token = issue_email_verification_token(row['id'])
+    click.echo(f'{_verification_base_url()}/verify-email/{token}')
+
+
+@app.cli.command('verify-user')
+@click.argument('email')
+def verify_user_command(email):
+    """Manually mark an account as verified (admin fallback)."""
+    address = normalize_email(email)
+    conn = get_db_connection()
+    cursor = conn.execute(
+        'UPDATE users SET email_verified = 1, email_verified_at = CURRENT_TIMESTAMP, '
+        'verification_token_hash = NULL, verification_token_expires = NULL '
+        'WHERE LOWER(email) = ?',
+        (address,),
+    )
+    conn.commit()
+    conn.close()
+    if cursor.rowcount != 1:
+        raise click.ClickException('No account found for that email.')
+    click.echo(f'Verified {address}.')
 
 
 if __name__ == '__main__':

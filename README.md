@@ -126,21 +126,36 @@ Edit `.env`:
 ```dotenv
 FLASK_SECRET_KEY=<long random string>   # generate: python -c "import secrets; print(secrets.token_hex(32))"
 APP_BASE_URL=http://127.0.0.1:5000      # public base URL used in verification emails
-MAIL_SERVER=smtp.example.com            # SMTP server for verification emails
-MAIL_PORT=587
-MAIL_USE_TLS=1
-MAIL_USERNAME=<smtp username>
-MAIL_PASSWORD=<smtp password>
-MAIL_SENDER=no-reply@example.com
 GROQ_API_KEY=<your Groq API key>
 FLASK_DEBUG=0                           # set to 1 only while developing
 SESSION_COOKIE_SECURE=0                 # set to 1 when serving over HTTPS
 ```
 `.env` is git-ignored — never commit it. If `FLASK_SECRET_KEY` is unset, the app
 generates a random per-process key and logs a warning (sessions reset on restart).
-Email verification requires `MAIL_SERVER` (and usually `MAIL_USERNAME` /
-`MAIL_PASSWORD`). Without SMTP configuration no email is sent and no token is
-logged unless `FLASK_DEBUG=1` (development only).
+
+### 5. Configure email delivery (required for registration)
+Email verification needs one provider. Pick a free HTTPS API provider — these work
+on PythonAnywhere free accounts, where outbound SMTP to non-Gmail hosts is blocked:
+
+- **Brevo** (free tier, recommended): create an account at brevo.com, verify a
+  sender address, generate an API key, then add:
+  ```dotenv
+  BREVO_API_KEY=xkeysib-...
+  MAIL_FROM=your-verified-sender@example.com
+  MAIL_FROM_NAME=IdeaForge AI
+  ```
+- **Resend**: `RESEND_API_KEY=re_...` + `MAIL_FROM=...`
+- **Mailjet**: `MAILJET_API_KEY=...`, `MAILJET_API_SECRET=...` + `MAIL_FROM=...`
+- **Mailgun**: `MAILGUN_API_KEY=...`, `MAILGUN_DOMAIN=...` + `MAIL_FROM=...`
+- **SendGrid / Elastic Email / Mailtrap / Postmark**: see `.env.example`.
+- **SMTP** (paid PythonAnywhere accounts or local development): `MAIL_SERVER`,
+  `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SENDER`, `MAIL_USE_TLS`.
+
+Check the active provider and send a test message:
+```bash
+flask --app app mail-status
+flask --app app send-test-email you@example.com
+```
 
 ## Running Locally
 ```bash
@@ -224,10 +239,13 @@ unverified-login blocking, SMTP sending, and legacy DB migration).
 | :--- | :---: | :--- |
 | `FLASK_SECRET_KEY` | Recommended | Session signing key. Random per-process key is used if unset. |
 | `APP_BASE_URL` | For email links | Public base URL used in verification emails (never derived from Host). |
-| `MAIL_SERVER` | For email verification | SMTP host. If unset, no verification email is sent. |
+| `BREVO_API_KEY` / `RESEND_API_KEY` / `MAILJET_API_KEY`+`MAILJET_API_SECRET` / `MAILGUN_API_KEY`+`MAILGUN_DOMAIN` / `SENDGRID_API_KEY` / `ELASTICEMAIL_API_KEY` / `MAILTRAP_API_TOKEN` / `POSTMARK_SERVER_TOKEN` | For email verification | HTTPS email provider. Configure exactly one; provider is auto-detected. |
+| `MAIL_FROM` / `MAIL_FROM_NAME` | For API providers | Verified sender address and display name used in verification emails. |
+| `MAIL_PROVIDER` | No | Force a provider instead of auto-detecting (`brevo`, `resend`, `mailjet`, `mailgun`, `sendgrid`, `elasticemail`, `mailtrap`, `postmark`, `smtp`). |
+| `MAIL_SERVER` | For SMTP | SMTP host. |
 | `MAIL_PORT` | No | SMTP port (default `587`). |
 | `MAIL_USE_TLS` / `MAIL_USE_SSL` | No | TLS/SSL toggles (defaults `1` / `0`). |
-| `MAIL_USERNAME` / `MAIL_PASSWORD` / `MAIL_SENDER` | No | SMTP credentials and From address. |
+| `MAIL_USERNAME` / `MAIL_PASSWORD` / `MAIL_SENDER` | No | SMTP credentials and From address (for SMTP). |
 | `TRUSTED_HOSTS` | Recommended in production | Comma-separated allowed Host headers. |
 | `EMAIL_VERIFICATION_TTL_HOURS` | No | Verification token lifetime in hours (default `24`). |
 | `GROQ_API_KEY` | For AI features | Groq API key for validation, evaluation, and POML generation. |
@@ -257,7 +275,7 @@ idea cascades to its factors and favorites.
 - **"Groq API key not configured"** — add `GROQ_API_KEY` to `.env` and restart the server.
 - **Evaluation fails with an API error** — check your key, Groq quota/credits, and network connectivity. The error text is shown in the flash message.
 - **"Please verify your email address before logging in"** — open the link sent at registration, or resend it from `/verify-email`.
-- **No verification email arrives** — configure `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_SENDER`, and `APP_BASE_URL` in `.env`; check spam and server logs.
+- **No verification email arrives** — run `flask --app app mail-status` to confirm a provider is configured, then check the app log (PythonAnywhere: `/var/log/<domain>.error.log`). Configure a provider from the list above. As an admin fallback you can print a link with `flask --app app verify-link user@example.com` or mark the account verified with `flask --app app verify-user user@example.com`.
 - **Verification link invalid/expired** — links expire after 24 hours and work once; request a new one from `/verify-email`.
 - **Sessions reset on every restart** — set a persistent `FLASK_SECRET_KEY` in `.env`.
 - **`ModuleNotFoundError`** — activate the virtual environment and run `pip install -r requirements.txt`.

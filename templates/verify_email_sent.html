@@ -12,6 +12,16 @@
             Open that link to activate your account, then sign in.
         </p>
 
+        {% if mail_configured is defined and not mail_configured %}
+        <div class="toast toast-warning" role="alert" style="position: static; margin-bottom: 18px;">
+            <i class="bi bi-exclamation-triangle"></i>
+            <span class="toast-message">
+                Email delivery is not configured on this server yet, so no verification email can be sent.
+                Please contact the site administrator.
+            </span>
+        </div>
+        {% endif %}
+
         <div class="notice" role="note">
             <i class="bi bi-info-circle"></i>
             <span>
